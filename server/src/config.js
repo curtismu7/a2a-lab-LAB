@@ -21,5 +21,5 @@ export function modeFrom(env = process.env) {
   return m;
 }
 
-// A2ALAB_HOSTED=1 marks the SE build: the banner says HOSTED SIMULATION. It changes wording only, never behaviour.
+// A2ALAB_HOSTED=1 marks the SE build: the Mock line of the modal says hosted simulation. It changes wording only, never behaviour.
 export const hostedFrom = (env = process.env) => env.A2ALAB_HOSTED === '1';

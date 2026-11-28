@@ -1,5 +1,5 @@
-// The Real-or-mock modal replaced the simulation banner. Each state the old banner had (local, hosted, unknown) and Real have their own line;
-// the banner element is gone; "Got it" closes the modal for the rest of the session; Real appears after /api/info answers even if MOCK was shown first.
+// The Real-or-mock modal replaced the simulation banner. Each state the old banner had (local, hosted) and Real have their own line;
+// the banner element is gone; "Got it" closes the modal for the rest of the session; nothing shows until /api/info answers (and nothing if it fails).
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 
@@ -44,22 +44,24 @@ describe("Real-or-mock modal", () => {
     expect(screen.getByTestId("mode-modal").textContent).toMatch(/Hosted simulation/);
   });
 
-  it("never claims 'not hosted' before it knows: with /api/info and /api/scenarios down it says both", async () => {
-    info = async () => { throw new Error("down"); };
+  it("shows nothing while /api/info is in flight, and nothing if it fails (the mode is not known)", async () => {
+    let fail;
+    info = () => new Promise((_r, rej) => { fail = () => rej(new Error("down")); });
     scenarios = async () => { throw new Error("down"); };
     render(<App />);
     await screen.findByRole("alert");
-    const modal = screen.getByTestId("mode-modal");
-    expect(modal.textContent).toContain(MODE_LINES.unknown);
-    expect(modal.textContent).toMatch(/possibly a hosted simulation/);
-    expect(modal.dataset.mode).toBe("mock");
+    expect(screen.queryByTestId("mode-modal")).toBeNull();
+    fail();
+    await waitFor(() => expect(screen.getByTestId("mode-badge").textContent).toBe("Mock"));
+    expect(screen.queryByTestId("mode-modal")).toBeNull();
   });
 
-  it("shows MOCK first, then REAL when /api/info answers Real, and the REAL line says Real is reserved and still simulated", async () => {
+  it("shows nothing first, then REAL when /api/info answers Real, and the REAL line says Real is reserved and still simulated", async () => {
     let release;
     info = () => new Promise((r) => { release = () => r({ mode: "real", realAvailable: true, hosted: false }); });
     render(<App />);
-    expect((await screen.findByTestId("mode-modal")).dataset.mode).toBe("mock");
+    await screen.findByTestId("top-menu");
+    expect(screen.queryByTestId("mode-modal")).toBeNull();
     release();
     await waitFor(() => expect(screen.getByTestId("mode-modal").dataset.mode).toBe("real"));
     expect(screen.getByTestId("mode-modal").textContent).toMatch(/REAL/);
@@ -68,12 +70,9 @@ describe("Real-or-mock modal", () => {
   });
 
   it("a dismissed MOCK does not hide REAL", async () => {
-    let release;
-    info = () => new Promise((r) => { release = () => r({ mode: "real", realAvailable: true, hosted: false }); });
+    sessionStorage.setItem("a2a-mode-seen-mock", "1");
+    info = async () => ({ mode: "real", realAvailable: true, hosted: false });
     render(<App />);
-    fireEvent.click(await screen.findByTestId("mode-modal-ok"));
-    expect(screen.queryByTestId("mode-modal")).toBeNull();
-    release();
     await waitFor(() => expect(screen.getByTestId("mode-modal").dataset.mode).toBe("real"));
   });
 });
