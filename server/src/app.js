@@ -52,7 +52,7 @@ export function createApp({
   };
   const cardFor = (req) => { const cast = castFor(req); return agentCard({ host: `a2a.${cast.castHost}.example`, card: cardFrom(cast) }); };
   // customer.config.json is read on every request so editing it shows up on reload.
-  api.get('/scenarios', (req, res) => { res.set('Cache-Control', 'no-store'); res.json({ ...buildStory(castFor(req), { hosted }), verticals: Object.keys(VERTICALS), hosted }); });
+  api.get('/scenarios', (req, res) => { res.set('Cache-Control', 'no-store'); res.json({ ...buildStory(castFor(req), { hosted }), verticals: Object.keys(VERTICALS), vertical: verticalFrom(req.query.vertical), hosted }); });
   api.get('/diagram', (req, res) => { res.set('Cache-Control', 'no-store'); res.json(buildDiagram(castFor(req), DIAGRAM_NAMES.includes(req.query.name) ? req.query.name : DIAGRAM_NAMES[0])); });
   // What this build is, for the banner and for verifying a deploy by content (not by a 200).
   api.get('/info', (_req, res) => { res.set('Cache-Control', 'no-store'); res.json({ mode: modeFrom(), source: modeFrom(), simulated: true, hosted, realAvailable: realAvailableFrom() }); });

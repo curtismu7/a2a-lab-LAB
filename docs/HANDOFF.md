@@ -26,7 +26,7 @@ All mock, no tenant, no credentials, netguard blocks all egress, loopback-only p
 
 ## Default story (2026-11-28)
 
-The default vertical is `airlines` (AirGuard Airlines, a fictional airline; fleet change, spec `docs/specs/2026-11-28-airline-default-fleet.md` in AI-DEMO-Standalone). Retail, health and finance remain. Protocol names (`portfolio-specialist`, `wire-specialist`, `get_portfolio_summary`, `a2a:get_portfolio_summary`) are unchanged; only display words moved into the packs (`server/src/cast.js`). The 2026-11-07 notes below describe the banking-flavoured first build.
+The default vertical is `airlines` (AirGuard Airlines, a fictional airline; fleet change, spec `docs/specs/2026-11-28-airline-default-fleet.md` in AI-DEMO-Standalone). Retail, health and finance remain. The specialist ids, tool and scope are pack tokens too (2026-11-29): airlines uses `itinerary-specialist`, `rebooking-specialist`, `get_itinerary_summary`, `a2a:get_itinerary_summary`; the other packs keep the portfolio/wire names (`server/src/cast.js`). The 2026-11-07 notes below describe the banking-flavoured first build.
 
 ## Where everything lives
 
