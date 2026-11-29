@@ -10,24 +10,25 @@
 //     without the bearer is a real 401 before anything else.
 // Pure functions + in-process stores: no I/O, no clocks inside decisions (timestamps injected).
 
+import { DEFAULT_CAST, cardFrom } from './cast.js';
+
 export const LIMITS = { clientId: 64, audience: 100, scope: 200, card: 4096, name: 64 };
 
 export const A2A_AUDIENCE = 'a2a-gateway';
 
-/** The generalist's Agent Card (UC2.7 protocol beat, mock of the A2A spec's well-known doc). */
-export function agentCard({ host = 'a2a.generalist.example' } = {}) {
+const DEFAULT_CARD = cardFrom(DEFAULT_CAST);
+
+/** The generalist's Agent Card (UC2.7 protocol beat, mock of the A2A spec's well-known doc). `card` carries the pack's display words. */
+export function agentCard({ host = 'a2a.generalist.example', card = DEFAULT_CARD } = {}) {
   return {
-    name: 'Generalist Banking Agent',
-    description: 'Routes banking tasks to registered specialist sub-agents.',
+    name: card.name,
+    description: card.description,
     url: `https://${host}/a2a`,
     protocolVersion: '0.2.9',
     capabilities: { streaming: false, pushNotifications: false },
     defaultInputModes: ['text'],
     defaultOutputModes: ['text'],
-    skills: [
-      { id: 'portfolio', name: 'Portfolio summary', description: 'Specialist: portfolio summary via the A2A gateway.' },
-      { id: 'wire', name: 'Wire support', description: 'Specialist: wire-transfer support via the A2A gateway.' },
-    ],
+    skills: card.skills,
   };
 }
 

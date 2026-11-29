@@ -5,8 +5,8 @@
 export const BANNER = 'SIMULATED: a mock A2A delegation chain, a mock Agent Card registry and a mock RFC 8693 exchange. Nothing here calls a real identity provider, agent gateway or tenant.';
 export const HOSTED_BANNER = 'HOSTED SIMULATION: a mock A2A delegation chain, a mock Agent Card registry and a mock RFC 8693 exchange. Nothing here calls a real identity provider, agent gateway or tenant.';
 
-export const TITLE = "A2A: {{castBrand}}'s generalist agent hands off to a specialist — and proves it";
-export const INTRO = 'A generalist agent hands a task to a specialist sub-agent. Two RFC 8693 exchanges build a nested act chain — act={specialist, act:{generalist}} — with scope narrowed at each hop. The gateway routes the call only when the SPECIALIST is registered: authorization keys on WHO is acting, not just who they act for.';
+export const TITLE = 'A2A at {{castBrand}}: a generalist agent hands off to a specialist, and proves it';
+export const INTRO = 'A generalist agent hands a task to a specialist sub-agent. Two RFC 8693 exchanges build a nested act chain — act={specialist, act:{generalist}} — with scope narrowed at each hop. The gateway routes the call only when the SPECIALIST is registered: authorization keys on WHO is acting, not just who they act for. At {{castBrand}}, {{castHandoff}}.';
 
 // status: measured = seen live in AI-DEMO2; inferred = our reading; UNVERIFIED = not confirmed.
 export const FACTS = [
@@ -75,7 +75,7 @@ export const SCENARIOS = [
 export const TALK_TRACK = [
   { id: 'say-first', title: 'Say first', say: 'Everything here is simulated: the exchanges, the registry and the Agent Card are mock, mirroring what we ran live in AI-DEMO2.' },
   { id: 'two-things', title: 'Two things called A2A', say: 'The Linux Foundation agent protocol (Agent Card, JSON-RPC, 401 without the bearer) and the identity chain (nested act). UC2.7 shows them side by side — this lab covers both.' },
-  { id: 'chain', title: 'The nested act chain', say: 'Exchange #1: user consents, generalist acts. Exchange #2: specialist acts via the generalist — act={specialist, act:{generalist}}. Depth 2, still acting for the same user.' },
+  { id: 'chain', title: 'The nested act chain', say: 'Exchange #1: user consents, generalist acts. Exchange #2: specialist acts via the generalist — act={specialist, act:{generalist}}. Depth 2, still acting for the same user. At {{castBrand}}, {{castHandoff}}.' },
   { id: 'least-privilege', title: 'Least privilege per hop', say: 'The specialist holds only the scope the handoff granted. Scope cannot grow across hops — an ungranted scope is narrowed away.' },
   { id: 'who-acting', title: 'WHO is acting', say: 'UC2.6: same user, same shape, unregistered specialist — DENIED. The registry is read on every decision; revoke a specialist and the next handoff moves.' },
   { id: 'unverified', title: 'What we do not claim', say: 'The mock exchanges, registry and card are demo values; the decision contract follows what we enforced live. No real agent-to-agent network call happens here.' },
