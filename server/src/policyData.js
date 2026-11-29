@@ -22,19 +22,19 @@ export const RULE = {
   name: 'A2A gateway policy (mock)',
   appliesTo: 'A2A gateway https://a2a.{{castHost}}.example/a2a',
   note: 'Mock shape of the A2A gateway policy. Not exported from, or checked against, a real policy engine.',
-  defaults: { audience: 'a2a-gateway', requiredScope: 'a2a:get_portfolio_summary', seededSpecialists: ['portfolio-specialist', 'wire-specialist'] },
+  defaults: { audience: 'a2a-gateway', requiredScope: '{{castScope}}', seededSpecialists: ['{{castSpecialist1}}', '{{castSpecialist2}}'] },
 };
 
 export const TOOLS = [
-  { name: 'get_portfolio_summary', tier: 'specialist', lesson: 'The specialist tool the handoff grants: routed only with a valid nested act chain.' },
+  { name: '{{castTool}}', tier: 'specialist', lesson: 'The specialist tool the handoff grants: routed only with a valid nested act chain.' },
 ];
 
 export const SCENARIOS = [
   {
     id: 'a2a-handoff',
     title: 'UC2: generalist hands off — nested act chain permits',
-    user: 'demoUser', generalist: 'generalist-agent', specialist: 'portfolio-specialist',
-    scope: 'a2a:get_portfolio_summary',
+    user: 'demoUser', generalist: 'generalist-agent', specialist: '{{castSpecialist1}}',
+    scope: '{{castScope}}',
     expected: 'PERMIT',
     lesson: 'Two exchanges build act={specialist, act:{generalist}} acting for the same user. The chain is valid and the specialist is registered: PERMIT with the full chain in the token.',
   },
@@ -42,14 +42,14 @@ export const SCENARIOS = [
     id: 'a2a-unregistered',
     title: 'UC2.6: unregistered specialist — PERMIT_THEN_DENY',
     user: 'demoUser', generalist: 'generalist-agent', specialist: 'rogue-specialist',
-    scope: 'a2a:get_portfolio_summary',
+    scope: '{{castScope}}',
     expected: 'DENY',
     lesson: 'Same user, same delegation shape — but "rogue-specialist" is not in the Agent Card registry. Authorization keys on WHO is acting.',
   },
   {
     id: 'a2a-scope-narrowed',
     title: 'SCOPE: the handoff did not grant the scope',
-    user: 'demoUser', generalist: 'generalist-agent', specialist: 'portfolio-specialist',
+    user: 'demoUser', generalist: 'generalist-agent', specialist: '{{castSpecialist1}}',
     scope: 'a2a:unrelated_scope',
     expected: 'DENY',
     lesson: 'Exchange #2 narrows scope: the specialist may hold at most what the generalist had. An ungranted scope is narrowed away and the gateway denies.',
@@ -58,15 +58,15 @@ export const SCENARIOS = [
     id: 'a2a-plain-act',
     title: 'NOT A HANDOFF: a plain act={agent} token is refused',
     user: 'demoUser', generalist: 'generalist-agent', specialist: null,
-    scope: 'a2a:get_portfolio_summary',
+    scope: '{{castScope}}',
     expected: 'DENY',
     lesson: 'A2A calls require the NESTED chain. A depth-1 act={agent} token is the generalist acting alone — no handoff to validate.',
   },
   {
     id: 'a2a-protocol',
     title: 'UC2.7: the Agent Card is served; no bearer is a real 401',
-    user: 'demoUser', generalist: 'generalist-agent', specialist: 'portfolio-specialist',
-    scope: 'a2a:get_portfolio_summary', protocolProbe: true,
+    user: 'demoUser', generalist: 'generalist-agent', specialist: '{{castSpecialist1}}',
+    scope: '{{castScope}}', protocolProbe: true,
     expected: 'PERMIT',
     lesson: 'The protocol side of A2A: the well-known Agent Card, and a 401 before anything else when the bearer is missing. Identity and protocol, side by side.',
   },

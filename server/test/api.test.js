@@ -98,7 +98,7 @@ test('UC2.7 protocol: the Agent Card is served; no bearer is a real 401 with WWW
     const card2 = await (await fetch(`${url}/api/a2a/agent-card`)).json();
     assert.equal(card2.protocolVersion, '0.2.9');
     // no bearer: 401 with the WWW-Authenticate shape
-    const r = await fetch(`${url}/api/tool`, { method: 'POST', headers: { 'content-type': 'application/json', origin: url, 'x-workspace': 'w0' }, body: JSON.stringify({ tool: 'get_portfolio_summary' }) });
+    const r = await fetch(`${url}/api/tool`, { method: 'POST', headers: { 'content-type': 'application/json', origin: url, 'x-workspace': 'w0' }, body: JSON.stringify({ tool: 'get_itinerary_summary' }) });
     assert.equal(r.status, 401);
     assert.match(r.headers.get('www-authenticate') || '', /Bearer realm="a2a-gateway"/);
     const j = await r.json();
@@ -112,19 +112,19 @@ test('UC2.7 protocol: the Agent Card is served; no bearer is a real 401 with WWW
 test('UC2: two exchanges build the nested chain; the registered specialist PERMITs', async () => {
   await withServer(async (url) => {
     const post = (p, body, ws) => fetch(`${url}${p}`, { method: 'POST', headers: { 'content-type': 'application/json', origin: url, 'x-workspace': ws }, body: JSON.stringify(body) });
-    const t1 = await (await post('/api/exchange/one', { user: 'demoUser', generalist: 'generalist-agent', scope: 'a2a:get_portfolio_summary' }, 'w1')).json();
+    const t1 = await (await post('/api/exchange/one', { user: 'demoUser', generalist: 'generalist-agent', scope: 'a2a:get_itinerary_summary' }, 'w1')).json();
     assert.equal(t1.token.act.sub, 'generalist-agent');
     assert.equal(t1.token.sub, 'demoUser');
-    const t2 = await (await post('/api/exchange/two', { generalistToken: t1.token, specialist: 'portfolio-specialist', scope: 'a2a:get_portfolio_summary' }, 'w1')).json();
-    assert.equal(t2.token.act.sub, 'portfolio-specialist');
+    const t2 = await (await post('/api/exchange/two', { generalistToken: t1.token, specialist: 'itinerary-specialist', scope: 'a2a:get_itinerary_summary' }, 'w1')).json();
+    assert.equal(t2.token.act.sub, 'itinerary-specialist');
     assert.equal(t2.token.act.act.sub, 'generalist-agent', 'nested chain');
     assert.equal(t2.token.sub, 'demoUser', 'still acting for the SAME user');
-    const r = await post('/api/tool', { token: t2.token, tool: 'get_portfolio_summary' }, 'w1');
+    const r = await post('/api/tool', { token: t2.token, tool: 'get_itinerary_summary' }, 'w1');
     assert.equal(r.status, 200);
     const j = await r.json();
     assert.equal(j.decision, 'PERMIT');
     assert.equal(j.chainDepth, 2);
-    assert.ok(j.registered.includes('portfolio-specialist'));
+    assert.ok(j.registered.includes('itinerary-specialist'));
     assert.ok(j.hops.some((h) => h.label.includes('registry')));
   });
 });
@@ -134,7 +134,7 @@ test('UC2.6: an unregistered specialist is DENIED; a registry flip moves the nex
     const post = (p, body, ws) => fetch(`${url}${p}`, { method: 'POST', headers: { 'content-type': 'application/json', origin: url, 'x-workspace': ws }, body: JSON.stringify(body) });
     const t1 = await (await post('/api/exchange/one', { user: 'demoUser' }, 'w2')).json();
     const t2 = await (await post('/api/exchange/two', { generalistToken: t1.token, specialist: 'rogue-specialist' }, 'w2')).json();
-    const r = await post('/api/tool', { token: t2.token, tool: 'get_portfolio_summary' }, 'w2');
+    const r = await post('/api/tool', { token: t2.token, tool: 'get_itinerary_summary' }, 'w2');
     assert.equal(r.status, 403);
     const j = await r.json();
     assert.equal(j.decision, 'DENY');
@@ -143,11 +143,11 @@ test('UC2.6: an unregistered specialist is DENIED; a registry flip moves the nex
     // register the rogue: the next handoff permits
     await post('/api/registry/set', { specialist: 'rogue-specialist', registered: true }, 'w2');
     const t3 = await (await post('/api/exchange/two', { generalistToken: t1.token, specialist: 'rogue-specialist' }, 'w2')).json();
-    assert.equal((await (await post('/api/tool', { token: t3.token, tool: 'get_portfolio_summary' }, 'w2')).json()).decision, 'PERMIT');
+    assert.equal((await (await post('/api/tool', { token: t3.token, tool: 'get_itinerary_summary' }, 'w2')).json()).decision, 'PERMIT');
     // revoke again: denied afresh
     await post('/api/registry/set', { specialist: 'rogue-specialist', registered: false }, 'w2');
     const t4 = await (await post('/api/exchange/two', { generalistToken: t1.token, specialist: 'rogue-specialist' }, 'w2')).json();
-    assert.equal((await (await post('/api/tool', { token: t4.token, tool: 'get_portfolio_summary' }, 'w2')).json()).decision, 'DENY');
+    assert.equal((await (await post('/api/tool', { token: t4.token, tool: 'get_itinerary_summary' }, 'w2')).json()).decision, 'DENY');
     // another workspace never saw the flips
     const other = await (await fetch(`${url}/api/registry`, { headers: { 'x-workspace': 'w3' } })).json();
     assert.ok(!other.specialists.includes('rogue-specialist'));
@@ -157,10 +157,10 @@ test('UC2.6: an unregistered specialist is DENIED; a registry flip moves the nex
 test('SCOPE: exchange #2 narrows to at most the generalist grant; an ungranted scope is denied', async () => {
   await withServer(async (url) => {
     const post = (p, body, ws) => fetch(`${url}${p}`, { method: 'POST', headers: { 'content-type': 'application/json', origin: url, 'x-workspace': ws }, body: JSON.stringify(body) });
-    const t1 = await (await post('/api/exchange/one', { user: 'demoUser', scope: 'a2a:get_portfolio_summary' }, 'w4')).json();
-    const t2 = await (await post('/api/exchange/two', { generalistToken: t1.token, specialist: 'portfolio-specialist', scope: 'a2a:unrelated_scope' }, 'w4')).json();
+    const t1 = await (await post('/api/exchange/one', { user: 'demoUser', scope: 'a2a:get_itinerary_summary' }, 'w4')).json();
+    const t2 = await (await post('/api/exchange/two', { generalistToken: t1.token, specialist: 'itinerary-specialist', scope: 'a2a:unrelated_scope' }, 'w4')).json();
     assert.equal(t2.token.scope, '', 'narrowed away entirely');
-    const j = await (await post('/api/tool', { token: t2.token, tool: 'get_portfolio_summary' }, 'w4')).json();
+    const j = await (await post('/api/tool', { token: t2.token, tool: 'get_itinerary_summary' }, 'w4')).json();
     assert.equal(j.decision, 'DENY');
     assert.equal(j.code, 'scope_narrowed_away');
   });
@@ -170,7 +170,7 @@ test('NOT A HANDOFF: a plain act={agent} token (depth 1) is refused', async () =
   await withServer(async (url) => {
     const post = (p, body, ws) => fetch(`${url}${p}`, { method: 'POST', headers: { 'content-type': 'application/json', origin: url, 'x-workspace': ws }, body: JSON.stringify(body) });
     const t1 = await (await post('/api/exchange/one', { user: 'demoUser' }, 'w5')).json();
-    const j = await (await post('/api/tool', { token: t1.token, tool: 'get_portfolio_summary' }, 'w5')).json();
+    const j = await (await post('/api/tool', { token: t1.token, tool: 'get_itinerary_summary' }, 'w5')).json();
     assert.equal(j.decision, 'DENY');
     assert.equal(j.code, 'chain_not_nested');
     assert.match(j.reason, /nested act chain/);
@@ -230,9 +230,9 @@ test('a fresh default run is AirGuard Airlines from the story to the last hop, w
     const story = await (await fetch(`${url}/api/scenarios`)).json();
     const card = await (await fetch(`${url}/api/a2a/agent-card`)).json();
     const diagram = await (await fetch(`${url}/api/diagram`)).json();
-    const t1 = await post('/api/exchange/one', { user: 'demoUser', scope: 'a2a:get_portfolio_summary' }, 'brand1');
-    const t2 = await post('/api/exchange/two', { generalistToken: t1.token, specialist: 'portfolio-specialist', scope: 'a2a:get_portfolio_summary' }, 'brand1');
-    const run = await post('/api/tool', { token: t2.token, tool: 'get_portfolio_summary' }, 'brand1');
+    const t1 = await post('/api/exchange/one', { user: 'demoUser', scope: 'a2a:get_itinerary_summary' }, 'brand1');
+    const t2 = await post('/api/exchange/two', { generalistToken: t1.token, specialist: 'itinerary-specialist', scope: 'a2a:get_itinerary_summary' }, 'brand1');
+    const run = await post('/api/tool', { token: t2.token, tool: 'get_itinerary_summary' }, 'brand1');
     assert.equal(run.decision, 'PERMIT');
     // the vertical picker's own list legitimately names the other packs, so it is left out of the sweep
     const text = JSON.stringify([{ ...story, verticals: undefined }, card, diagram, run]).toLowerCase();

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { DEFAULT_CAST, DEFAULT_VERTICAL, VERTICALS, cardFrom, fill, loadCast, unfilled, verticalFrom } from '../src/cast.js';
+import { DEFAULT_CAST, DEFAULT_VERTICAL, VERTICALS, cardFrom, fill, fillDeep, loadCast, unfilled, verticalFrom } from '../src/cast.js';
 import { rawStory, buildStory } from '../src/story.js';
 import { rawDiagram } from '../src/diagramData.js';
 import { SCENARIOS } from '../src/policyData.js';
@@ -22,13 +22,13 @@ test('the check itself catches an undefined token and leaves it visible', () => 
 
 test('each scenario gives its expected decision in every vertical', () => {
   for (const cast of Object.values(VERTICALS)) {
-    for (const sc of SCENARIOS) {
-      const reg = createRegistry({});
-      if (sc.registrySeeded === false) reg.set('portfolio-specialist', false);
+    for (const sc of fillDeep(SCENARIOS, cast)) {
+      const reg = createRegistry({ seeded: [cast.castSpecialist1, cast.castSpecialist2] });
+      if (sc.registrySeeded === false) reg.set(cast.castSpecialist1, false);
       if (sc.generalist == null) { assert.equal(sc.expected, 'DENY', sc.id); continue; }
       const t1 = exchangeOne({ userSub: sc.user, generalistClientId: sc.generalist, scope: sc.scope });
       const t2 = sc.specialist == null ? t1 : exchangeTwo({ generalistToken: t1, specialistClientId: sc.specialist, scope: sc.scope });
-      const d = evaluateA2a({ token: t2, registeredSpecialists: reg.all(), requiredScope: 'a2a:get_portfolio_summary' }).decision;
+      const d = evaluateA2a({ token: t2, registeredSpecialists: reg.all(), requiredScope: cast.castScope }).decision;
       assert.equal(d, sc.expected, sc.id);
     }
   }
@@ -105,9 +105,9 @@ test('actChainDepth counts nested nodes', () => {
 });
 
 test('evaluateA2a: registry + chain + scope decide; hostile input inert', () => {
-  const reg = createRegistry({ seeded: ['portfolio-specialist'] });
+  const reg = createRegistry({ seeded: ['itinerary-specialist'] });
   const t1 = exchangeOne({ userSub: 'u', generalistClientId: 'g' });
-  const t2 = exchangeTwo({ generalistToken: t1, specialistClientId: 'portfolio-specialist' });
+  const t2 = exchangeTwo({ generalistToken: t1, specialistClientId: 'itinerary-specialist' });
   assert.equal(evaluateA2a({ token: t2, registeredSpecialists: reg.all() }).decision, 'PERMIT');
   // unregistered
   const t3 = exchangeTwo({ generalistToken: t1, specialistClientId: 'rogue' });
@@ -129,7 +129,7 @@ test('evaluateA2a: registry + chain + scope decide; hostile input inert', () => 
 
 test('createRegistry: seed, flip, bounded names', () => {
   const reg = createRegistry({});
-  assert.ok(reg.isRegistered('portfolio-specialist'));
+  assert.ok(reg.isRegistered('itinerary-specialist'));
   reg.set('rogue', true);
   assert.ok(reg.isRegistered('rogue'));
   reg.set('rogue', false);
@@ -164,8 +164,8 @@ test('every pack defines every Agent Card word and the story example, and a tool
 test('the airline run names no other brand: story, Agent Card, diagram and every hop (retired-names sweep)', async () => {
   const { buildHops, newTrace } = await import('../src/trace.js');
   const cast = VERTICALS.airlines;
-  const tok = { sub: 'demoUser', act: { sub: 'portfolio-specialist', act: { sub: 'generalist-agent' } }, aud: 'a2a-gateway', scope: 'a2a:get_portfolio_summary' };
-  const hops = ['protocol', 'policy-deny', 'policy-permit'].map((stage) => buildHops({ trace: newTrace(), cast, stage, code: 'x', reason: 'r', tool: 'get_portfolio_summary', token: stage === 'protocol' ? null : tok, registry: ['portfolio-specialist'] }));
+  const tok = { sub: 'demoUser', act: { sub: 'itinerary-specialist', act: { sub: 'generalist-agent' } }, aud: 'a2a-gateway', scope: 'a2a:get_itinerary_summary' };
+  const hops = ['protocol', 'policy-deny', 'policy-permit'].map((stage) => buildHops({ trace: newTrace(), cast, stage, code: 'x', reason: 'r', tool: 'get_itinerary_summary', token: stage === 'protocol' ? null : tok, registry: ['itinerary-specialist'] }));
   const text = JSON.stringify([buildStory(cast), agentCard({ host: `a2a.${cast.castHost}.example`, card: cardFrom(cast) }), rawDiagram(), hops]).toLowerCase();
   assert.ok(text.includes('airguard airlines') && text.includes('a2a.airguard.example'));
   for (const w of OTHER_BRANDS) assert.ok(!text.includes(w), w);
