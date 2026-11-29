@@ -87,9 +87,9 @@ export function Verdict({ run }) {
 
 /** The A2A handoff: exchange #1 (user consents, generalist acts), exchange #2 (specialist acts
  *  via the generalist), then the gated call. The nested act chain is built step by step. */
-function AgentCall({ tools, onResult, user }) {
-  const [specialist, setSpecialist] = useState("portfolio-specialist");
-  const [scope, setScope] = useState("a2a:get_portfolio_summary");
+function AgentCall({ tools, cast, vertical, onResult, user }) {
+  const [specialist, setSpecialist] = useState(cast.castSpecialist1);
+  const [scope, setScope] = useState(cast.castScope);
   const [generalist, setGeneralist] = useState(GENERALIST);
   const [t1, setT1] = useState(null);
   const [t2, setT2] = useState(null);
@@ -97,19 +97,19 @@ function AgentCall({ tools, onResult, user }) {
 
   const doExchangeOne = async () => {
     setFail(null); setT1(null); setT2(null);
-    const r = await exchangeOne({ user, generalist: generalist || GENERALIST, scope }).catch(() => ({ ok: false, body: {} }));
+    const r = await exchangeOne({ user, generalist: generalist || GENERALIST, scope }, vertical).catch(() => ({ ok: false, body: {} }));
     if (!r.ok) { setFail(r.body.detail || "Exchange #1 failed."); return; }
     setT1(r.body.token);
   };
   const doExchangeTwo = async () => {
     setFail(null); setT2(null);
-    const r = await exchangeTwo({ generalistToken: t1, specialist: specialist || "portfolio-specialist", scope }).catch(() => ({ ok: false, body: {} }));
+    const r = await exchangeTwo({ generalistToken: t1, specialist: specialist || cast.castSpecialist1, scope }, vertical).catch(() => ({ ok: false, body: {} }));
     if (!r.ok) { setFail(r.body.detail || "Exchange #2 failed."); return; }
     setT2(r.body.token);
   };
   const call = async () => {
     setFail(null);
-    const res = await runTool({ token: t2, tool: tools[0]?.name || "get_portfolio_summary" }).catch(() => ({ ok: false, status: 0, body: {} }));
+    const res = await runTool({ token: t2, tool: tools[0]?.name || cast.castTool }, vertical).catch(() => ({ ok: false, status: 0, body: {} }));
     if (res.body.decision) onResult(res.body);
     else setFail(`Could not evaluate (${res.body.detail || res.body.error || res.status}).`);
   };
@@ -154,18 +154,18 @@ function AgentCall({ tools, onResult, user }) {
 }
 
 /** The live Agent Card registry (UC2.6): register or revoke a specialist; the very next decision moves. */
-function RegistryBoard({ onChanged }) {
+function RegistryBoard({ vertical, onChanged }) {
   const [specialists, setSpecialists] = useState(null);
   const [name, setName] = useState("rogue-specialist");
   const [msg, setMsg] = useState(null);
   const load = useCallback(async () => {
-    const j = await getRegistry().catch(() => null);
+    const j = await getRegistry(vertical).catch(() => null);
     if (j) setSpecialists(j.specialists);
-  }, []);
+  }, [vertical]);
   useEffect(() => { load(); }, [load, onChanged]);
   const flip = async (registered) => {
     setMsg(null);
-    const r = await setRegistration({ specialist: name.trim() || "rogue-specialist", registered }).catch(() => ({ ok: false, body: {} }));
+    const r = await setRegistration({ specialist: name.trim() || "rogue-specialist", registered }, vertical).catch(() => ({ ok: false, body: {} }));
     if (r.ok) { setMsg(`${r.body.specialist} -> ${r.body.registered ? "registered" : "revoked"}`); await load(); if (onChanged) onChanged(); }
     else setMsg(r.body.detail || "Could not flip the registration.");
   };
@@ -190,9 +190,9 @@ function RegistryBoard({ onChanged }) {
 }
 
 /** UC2.7 protocol beat: the Agent Card is a real document; show it. */
-function AgentCardPanel() {
+function AgentCardPanel({ vertical }) {
   const [card, setCard] = useState(null);
-  useEffect(() => { getAgentCard().then(setCard, () => setCard(null)); }, []);
+  useEffect(() => { getAgentCard(vertical).then(setCard, () => setCard(null)); }, [vertical]);
   return (
     <section className="panel" aria-labelledby="card-h" data-testid="agent-card-panel">
       <h2 id="card-h"><span className="step-num" aria-hidden="true">5</span>Agent Card (UC2.7)</h2>
@@ -220,20 +220,20 @@ export default function PolicyGate({ story, resetSignal, requestedId, onSelect, 
     const sc = story.scenarios.find((s) => s.id === sid) || story.scenarios[0];
     if (sc.protocolProbe) {
       // UC2.7: show the 401 first (no bearer), then the full handoff and the permit.
-      const unauth = await runTool({ tool: "get_portfolio_summary" }).catch(() => ({ ok: false, status: 0, body: {} }));
+      const unauth = await runTool({ tool: story.cast.castTool }, story.vertical).catch(() => ({ ok: false, status: 0, body: {} }));
       if (drop()) return;
       if (unauth.status !== 401) { setRun(null); setFail(`Expected a 401 without the bearer, got ${unauth.status}.`); return; }
       setRun(unauth.body); onRun?.(unauth.body);
     }
     if (sc.generalist == null) return;
-    const e1 = await exchangeOne({ user: sc.user, generalist: sc.generalist, scope: sc.scope }).catch(() => ({ ok: false, body: {} }));
+    const e1 = await exchangeOne({ user: sc.user, generalist: sc.generalist, scope: sc.scope }, story.vertical).catch(() => ({ ok: false, body: {} }));
     if (drop()) return;
     if (!e1.ok) { setRun(null); setFail(e1.body.detail || "Exchange #1 failed."); return; }
     if (sc.specialist == null) { setRun(null); setFail("This scenario has no handoff: the generalist token alone is the depth-1 refusal, shown above."); return; }
-    const e2 = await exchangeTwo({ generalistToken: e1.body.token, specialist: sc.specialist, scope: sc.scope }).catch(() => ({ ok: false, body: {} }));
+    const e2 = await exchangeTwo({ generalistToken: e1.body.token, specialist: sc.specialist, scope: sc.scope }, story.vertical).catch(() => ({ ok: false, body: {} }));
     if (drop()) return;
     if (!e2.ok) { setRun(null); setFail(e2.body.detail || "Exchange #2 failed."); return; }
-    const res = await runTool({ token: e2.body.token, tool: "get_portfolio_summary" }).catch(() => ({ ok: false, status: 0, body: {} }));
+    const res = await runTool({ token: e2.body.token, tool: story.cast.castTool }, story.vertical).catch(() => ({ ok: false, status: 0, body: {} }));
     if (drop()) return;
     if (res.body.decision) { setRun(res.body); onRun?.(res.body); } else { setRun(null); setFail(`Could not evaluate (${res.body.detail || res.body.error || res.status}).`); }
   }, [story, onRun]);
@@ -250,7 +250,7 @@ export default function PolicyGate({ story, resetSignal, requestedId, onSelect, 
         </div>
         <p className="lesson" data-testid="lesson">{scenario.lesson}</p>
       </section>
-      <AgentCall tools={story.tools} onResult={(r) => setRun(r)} user="demoUser" />
+      <AgentCall tools={story.tools} cast={story.cast} vertical={story.vertical} onResult={(r) => setRun(r)} user="demoUser" />
       <section className="panel" aria-labelledby="res-h">
         <h2><span className="step-num" aria-hidden="true">3</span>Decision</h2>
         {fail && <p className="field-error" role="alert">{fail}</p>}
@@ -259,8 +259,8 @@ export default function PolicyGate({ story, resetSignal, requestedId, onSelect, 
       </section>
       <RunObs run={run} tick={`${resetSignal}-${boardTick}`} mode={mode} />
       <div className="duo">
-        <RegistryBoard onChanged={() => setBoardTick((n) => n + 1)} />
-        <AgentCardPanel />
+        <RegistryBoard vertical={story.vertical} onChanged={() => setBoardTick((n) => n + 1)} />
+        <AgentCardPanel vertical={story.vertical} />
       </div>
       <section className="panel" aria-labelledby="scen-h">
         <h2><span className="step-num" aria-hidden="true">6</span>Scenario (decoded)</h2>

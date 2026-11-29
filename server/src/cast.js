@@ -8,8 +8,11 @@ const MAX_CAST = 40;
 const ID = /^[a-z0-9-]{1,40}$/;
 
 // Every pack defines every token. castHandoff is the one-line example the story uses; castCard* and castSkill* are the Agent Card's
-// display words (the specialist ids, the tool and the scope are protocol names and stay the same in every pack).
+// display words. castSpecialist1/2, castTool and castScope are the lab's own mock identifiers (the registry seed, the token's act and
+// scope, the tool the call dispatches): retail, health and finance keep the original names, airlines has its own.
 const BANKING_CARD = {
+  castSpecialist1: 'portfolio-specialist', castSpecialist2: 'wire-specialist', castTool: 'get_portfolio_summary', castScope: 'a2a:get_portfolio_summary',
+  castSkill1Id: 'portfolio', castSkill2Id: 'wire',
   castCardName: 'Generalist Banking Agent', castCardDesc: 'Routes banking tasks to registered specialist sub-agents.',
   castSkill1: 'Portfolio summary', castSkill1Desc: 'Specialist: portfolio summary via the A2A gateway.',
   castSkill2: 'Wire support', castSkill2Desc: 'Specialist: wire-transfer support via the A2A gateway.',
@@ -18,6 +21,7 @@ export const VERTICALS = {
   airlines: {
     castBrand: 'AirGuard Airlines', castAgentId: 'passenger-chat-agent', castClientId: 'passenger-chat-agent', castHost: 'airguard',
     castHandoff: 'a passenger asks the assistant about a delayed flight, and the generalist hands the itinerary lookup to a specialist',
+    castSpecialist1: 'itinerary-specialist', castSpecialist2: 'rebooking-specialist', castTool: 'get_itinerary_summary', castScope: 'a2a:get_itinerary_summary', castSkill1Id: 'itinerary', castSkill2Id: 'rebooking',
     castCardName: 'Generalist Travel Agent', castCardDesc: 'Routes passenger tasks to registered specialist sub-agents.',
     castSkill1: 'Itinerary summary', castSkill1Desc: 'Specialist: itinerary summary via the A2A gateway.',
     castSkill2: 'Rebooking support', castSkill2Desc: 'Specialist: rebooking support via the A2A gateway.',
@@ -41,7 +45,7 @@ export function fillDeep(value, cast) {
 // The Agent Card's display words for a cast (see agentCard in a2a.js).
 export const cardFrom = (cast) => ({
   name: cast.castCardName, description: cast.castCardDesc,
-  skills: [{ id: 'portfolio', name: cast.castSkill1, description: cast.castSkill1Desc }, { id: 'wire', name: cast.castSkill2, description: cast.castSkill2Desc }],
+  skills: [{ id: cast.castSkill1Id, name: cast.castSkill1, description: cast.castSkill1Desc }, { id: cast.castSkill2Id, name: cast.castSkill2, description: cast.castSkill2Desc }],
 });
 
 export const verticalFrom = (id) => (Object.hasOwn(VERTICALS, id) ? id : DEFAULT_VERTICAL);

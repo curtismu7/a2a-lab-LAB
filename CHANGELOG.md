@@ -2,6 +2,7 @@
 
 ## Unreleased
 - AirGuard Airlines (a fictional airline) is the default story: new `airlines` vertical pack, now the default (server and web); the page shows the story title; the Agent Card's display words (name, skills) and the story example come from the pack. Retail, health and finance stay. Protocol names and the scope are unchanged.
+- The airlines pack has its own specialist ids, tool and scope (`itinerary-specialist`, `rebooking-specialist`, `get_itinerary_summary`, `a2a:get_itinerary_summary`), so the default run shows no finance word in the result, trace, tokens, registry or Agent Card (skill ids too). They are pack tokens (`castSpecialist1/2`, `castTool`, `castScope`, `castSkill1Id/2Id`); retail, health and finance keep the original names. The registry is now per workspace and per pack, `GET /api/scenarios` also returns `vertical`, and the page sends `?vertical=` on every call. Test: `server/test/airline-words.test.js`.
 
 - Run observability (rule 27): the shared `RunObservability` panel (vendored from AI-DEMO-Standalone `shared/run-observability`, pinned) under the Decision shows what each of the six layers logged for the current run. Mock only: every row is `simulated`, computed from the decisions this lab's mock made (the lab has no tool server, so no resource row); Real is reserved, so the page says it is not offered and `GET /api/run-observability` answers 409. The server writes one timestamped stdout line per decision (actor, outcome, no token). One run per record (a run ends at its gateway verdict). No Docker socket mount.
 

@@ -21,10 +21,10 @@ async function withLab(fn, { env = {} } = {}) {
     return { status: r.status, body: await r.json() };
   };
   // The scenario the page runs: exchange #1, exchange #2, the gated call.
-  const run = async (specialist = 'portfolio-specialist', ws = 'obs-a', user = 'demoUser') => {
-    const e1 = await call('POST', '/api/exchange/one', { user, generalist: 'generalist-agent', scope: 'a2a:get_portfolio_summary' }, ws);
-    const e2 = await call('POST', '/api/exchange/two', { generalistToken: e1.body.token, specialist, scope: 'a2a:get_portfolio_summary' }, ws);
-    const tool = await call('POST', '/api/tool', { token: e2.body.token, tool: 'get_portfolio_summary' }, ws);
+  const run = async (specialist = 'itinerary-specialist', ws = 'obs-a', user = 'demoUser') => {
+    const e1 = await call('POST', '/api/exchange/one', { user, generalist: 'generalist-agent', scope: 'a2a:get_itinerary_summary' }, ws);
+    const e2 = await call('POST', '/api/exchange/two', { generalistToken: e1.body.token, specialist, scope: 'a2a:get_itinerary_summary' }, ws);
+    const tool = await call('POST', '/api/tool', { token: e2.body.token, tool: 'get_itinerary_summary' }, ws);
     return { e1, e2, tool };
   };
   try { await fn({ call, run, lines }); } finally {
@@ -50,8 +50,8 @@ test('mock: a permitted run gives a record every row of which the mock computed 
     assert.equal(msgs.length, 4, msgs.join('\n'));
     assert.match(msgs[0], /^agent\|allowed\|RFC 8693 exchange #1 .*act=\{generalist-agent\}/);
     // No id is declared in `correlation` (nothing is matched against logs), so the names stay readable.
-    assert.match(msgs[1], /^agent\|allowed\|RFC 8693 exchange #2 .*portfolio-specialist -> generalist-agent/);
-    assert.match(msgs[2], /^gateway\|info\|Agent Card registry lookup: "portfolio-specialist" is registered/);
+    assert.match(msgs[1], /^agent\|allowed\|RFC 8693 exchange #2 .*itinerary-specialist -> generalist-agent/);
+    assert.match(msgs[2], /^gateway\|info\|Agent Card registry lookup: "itinerary-specialist" is registered/);
     assert.match(msgs[3], /^gateway\|allowed\|PERMIT/);
     assert.deepEqual(r.summary, { allowed: 3, refused: 0, blocked: 0, info: 1, unverified: 0 });
     for (const l of ['person', 'authorize', 'privilege', 'resource']) assert.ok(r.reasons[l], `${l} says why it is not logged`);
@@ -62,13 +62,13 @@ test('mock: a permitted run gives a record every row of which the mock computed 
 
 test('a long sub and the specialist stay readable in row detail, and the record is not marked truncated', async () => {
   await withLab(async ({ call, run }) => {
-    await run('portfolio-specialist', 'obs-a', 'user-with-a-long-name');
+    await run('itinerary-specialist', 'obs-a', 'user-with-a-long-name');
     const r = await rec(call);
     assert.deepEqual(assertRunObservability(r), []);
     assert.equal(r.truncated, false);
     const detailText = JSON.stringify(r.rows.filter((x) => x.detail).map((x) => x.detail));
     assert.match(detailText, /"sub":"user-with-a-long-name"/);
-    assert.match(detailText, /"sub":"portfolio-specialist"/);
+    assert.match(detailText, /"sub":"itinerary-specialist"/);
     assert.match(detailText, /"traceId":"<id>"/, 'the only value the generic id rule masks: the 32-hex W3C trace id');
   });
 });
@@ -91,7 +91,7 @@ test('mock: an unregistered specialist is a refusal the record shows, and the re
 
 test('mock: the no-bearer 401 probe before the handoff is part of the run and is refused at the gateway', async () => {
   await withLab(async ({ call, run }) => {
-    assert.equal((await call('POST', '/api/tool', { tool: 'get_portfolio_summary' })).status, 401);
+    assert.equal((await call('POST', '/api/tool', { tool: 'get_itinerary_summary' })).status, 401);
     let r = await rec(call);
     assert.deepEqual(assertRunObservability(r), []);
     assert.deepEqual(r.rows.filter((x) => x.origin === 'simulated').map((x) => [x.layer, x.outcome]), [['gateway', 'refused']]);
@@ -107,7 +107,7 @@ test('mock: a second run replaces the first; empty before a run; workspaces and 
   await withLab(async ({ call, run }) => {
     assert.deepEqual((await call('GET', '/api/run-observability')).body, { record: null, message: 'No run yet in this workspace: run the demo.' });
     await run('rogue-specialist');
-    await run('wire-specialist');
+    await run('rebooking-specialist');
     assert.equal((await rec(call)).summary.refused, 0, 'only the latest run');
     assert.equal((await call('GET', '/api/run-observability', undefined, 'obs-b')).body.record, null, 'another workspace has no run');
     await call('POST', '/api/reset', {});
@@ -133,14 +133,14 @@ test('the lab server writes one timestamped stdout line per decision: actor and 
   await withLab(async ({ call, run, lines }) => {
     await call('POST', '/api/tool', { tool: 't' });
     await run();
-    await call('POST', '/api/registry/set', { specialist: 'wire-specialist', registered: false });
+    await call('POST', '/api/registry/set', { specialist: 'rebooking-specialist', registered: false });
     assert.deepEqual(lines.map((l) => l.split(' ').slice(3, 6).join(' ')), [
       'actor=- outcome=refused code=missing_bearer',
       'actor=generalist-agent outcome=allowed code=-',
-      'actor=portfolio-specialist outcome=allowed code=-',
-      'actor=portfolio-specialist outcome=info code=registered',
-      'actor=portfolio-specialist outcome=allowed code=-',
-      'actor=wire-specialist outcome=info code=revoked',
+      'actor=itinerary-specialist outcome=allowed code=-',
+      'actor=itinerary-specialist outcome=info code=registered',
+      'actor=itinerary-specialist outcome=allowed code=-',
+      'actor=rebooking-specialist outcome=info code=revoked',
     ]);
     assert.match(lines[0], / trace=[0-9a-f]{32}$/);
   });
@@ -180,9 +180,9 @@ test('decisionLine strips anything that could forge a second line and caps long 
 
 // ---- one run per record ----
 const msgsOf = (r) => r.rows.filter((x) => x.origin === 'simulated').map((x) => x.message);
-const ex1 = (call, user, ws = 'obs-a') => call('POST', '/api/exchange/one', { user, generalist: 'generalist-agent', scope: 'a2a:get_portfolio_summary' }, ws);
-const ex2 = (call, t1, ws = 'obs-a') => call('POST', '/api/exchange/two', { generalistToken: t1, specialist: 'portfolio-specialist', scope: 'a2a:get_portfolio_summary' }, ws);
-const tool = (call, t2, ws = 'obs-a') => call('POST', '/api/tool', { token: t2, tool: 'get_portfolio_summary' }, ws);
+const ex1 = (call, user, ws = 'obs-a') => call('POST', '/api/exchange/one', { user, generalist: 'generalist-agent', scope: 'a2a:get_itinerary_summary' }, ws);
+const ex2 = (call, t1, ws = 'obs-a') => call('POST', '/api/exchange/two', { generalistToken: t1, specialist: 'itinerary-specialist', scope: 'a2a:get_itinerary_summary' }, ws);
+const tool = (call, t2, ws = 'obs-a') => call('POST', '/api/tool', { token: t2, tool: 'get_itinerary_summary' }, ws);
 
 test('overlapping runs on one workspace: exchange #1 (A), #1 (B), #2 (A), call (A) never put A rows in B record', async () => {
   await withLab(async ({ call }) => {
@@ -205,7 +205,7 @@ test('overlapping runs on one workspace: exchange #1 (A), #1 (B), #2 (A), call (
 test('a call whose token is unknown joins the latest run of the same subject, else none', async () => {
   await withLab(async ({ call }) => {
     await ex1(call, 'user-cccc');
-    const forged = { sub: 'user-cccc', act: { sub: 'portfolio-specialist', act: { sub: 'generalist-agent' } }, aud: 'a2a-gateway', scope: 'a2a:get_portfolio_summary', iat: 1, exp: 4102444800 };
+    const forged = { sub: 'user-cccc', act: { sub: 'itinerary-specialist', act: { sub: 'generalist-agent' } }, aud: 'a2a-gateway', scope: 'a2a:get_itinerary_summary', iat: 1, exp: 4102444800 };
     await tool(call, forged);
     assert.equal(msgsOf(await rec(call)).length, 3, 'exchange #1, then the lookup and the verdict, joined by subject');
     await tool(call, { ...forged, sub: 'stranger' });
@@ -218,14 +218,14 @@ test('a run ends at its verdict: a registry flip after it is not part of the rec
     await run();
     const before = await rec(call);
     await new Promise((r) => setTimeout(r, 15));
-    await call('POST', '/api/registry/set', { specialist: 'wire-specialist', registered: false });
+    await call('POST', '/api/registry/set', { specialist: 'rebooking-specialist', registered: false });
     const after = await rec(call);
     assert.deepEqual(after.rows, before.rows);
     assert.equal(after.window.to, before.window.to);
   });
   await withLab(async ({ call }) => { // a flip BETWEEN exchange #1 and the verdict is part of the run
     const a1 = await ex1(call, 'user-dddd');
-    await call('POST', '/api/registry/set', { specialist: 'portfolio-specialist', registered: false });
+    await call('POST', '/api/registry/set', { specialist: 'itinerary-specialist', registered: false });
     const a2 = await ex2(call, a1.body.token);
     assert.equal((await tool(call, a2.body.token)).status, 403);
     const r = await rec(call);

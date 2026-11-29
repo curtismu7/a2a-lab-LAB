@@ -2,7 +2,7 @@
 // Each check: { id, level: 'pass' | 'info' | 'fail', detail }.
 import { assertBindAllowed, bindHost, portProblem, scanHosts, scanKeys, DEFAULT_PORT, PORT_MIN, PORT_MAX } from './safety.js';
 import { netguardSelfTest } from './netguard.js';
-import { DEFAULT_CAST, VERTICALS, unfilled } from './cast.js';
+import { DEFAULT_CAST, VERTICALS, fillDeep, unfilled } from './cast.js';
 import { buildStory, rawStory } from './story.js';
 import { evaluateA2a, exchangeOne, exchangeTwo, createRegistry } from './a2a.js';
 import { modeFrom, realAvailableFrom } from './config.js';
@@ -26,13 +26,13 @@ export async function runChecks({ env = process.env, cast = DEFAULT_CAST } = {})
   add('port-range', problem ? 'fail' : 'pass', problem || `${port} is inside ${PORT_MIN}-${PORT_MAX} and not reserved`);
 
   const raw = rawStory();
-  const wrong = raw.scenarios.filter((sc) => {
+  const wrong = fillDeep(raw.scenarios, cast).filter((sc) => {
     const reg = createRegistry({});
-    if (sc.registrySeeded === false) reg.set('portfolio-specialist', false);
+    if (sc.registrySeeded === false) reg.set(cast.castSpecialist1, false);
     if (sc.generalist == null) return 'DENY' !== sc.expected; // no exchange possible
     const t1 = exchangeOne({ userSub: sc.user, generalistClientId: sc.generalist, scope: sc.scope });
     const t2 = sc.specialist == null ? t1 : exchangeTwo({ generalistToken: t1, specialistClientId: sc.specialist, scope: sc.scope });
-    return evaluateA2a({ token: t2, registeredSpecialists: reg.all(), requiredScope: 'a2a:get_portfolio_summary' }).decision !== sc.expected;
+    return evaluateA2a({ token: t2, registeredSpecialists: reg.all(), requiredScope: cast.castScope }).decision !== sc.expected;
   }).map((sc) => sc.id);
   add('scenarios', raw.scenarios.length >= 5 && !wrong.length ? 'pass' : 'fail', wrong.length ? `scenarios that do not give their expected decision: ${wrong.join(', ')}` : `${raw.scenarios.length} scenarios each give their expected decision`);
   const facts = raw.facts.filter((f) => !['measured', 'inferred', 'UNVERIFIED'].includes(f.status));
