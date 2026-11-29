@@ -7,12 +7,26 @@ const TOKEN = /\{\{(\w+)\}\}/g;
 const MAX_CAST = 40;
 const ID = /^[a-z0-9-]{1,40}$/;
 
-export const VERTICALS = {
-  retail: { castBrand: 'Northwind Retail', castAgentId: 'orders-agent', castClientId: 'orders-agent', castHost: 'northwind' },
-  health: { castBrand: 'Contoso Health', castAgentId: 'claims-agent', castClientId: 'claims-agent', castHost: 'contoso' },
-  finance: { castBrand: 'Fabrikam Bank', castAgentId: 'payments-agent', castClientId: 'payments-agent', castHost: 'fabrikam' },
+// Every pack defines every token. castHandoff is the one-line example the story uses; castCard* and castSkill* are the Agent Card's
+// display words (the specialist ids, the tool and the scope are protocol names and stay the same in every pack).
+const BANKING_CARD = {
+  castCardName: 'Generalist Banking Agent', castCardDesc: 'Routes banking tasks to registered specialist sub-agents.',
+  castSkill1: 'Portfolio summary', castSkill1Desc: 'Specialist: portfolio summary via the A2A gateway.',
+  castSkill2: 'Wire support', castSkill2Desc: 'Specialist: wire-transfer support via the A2A gateway.',
 };
-export const DEFAULT_VERTICAL = 'retail';
+export const VERTICALS = {
+  airlines: {
+    castBrand: 'AirGuard Airlines', castAgentId: 'passenger-chat-agent', castClientId: 'passenger-chat-agent', castHost: 'airguard',
+    castHandoff: 'a passenger asks the assistant about a delayed flight, and the generalist hands the itinerary lookup to a specialist',
+    castCardName: 'Generalist Travel Agent', castCardDesc: 'Routes passenger tasks to registered specialist sub-agents.',
+    castSkill1: 'Itinerary summary', castSkill1Desc: 'Specialist: itinerary summary via the A2A gateway.',
+    castSkill2: 'Rebooking support', castSkill2Desc: 'Specialist: rebooking support via the A2A gateway.',
+  },
+  retail: { castBrand: 'Northwind Retail', castAgentId: 'orders-agent', castClientId: 'orders-agent', castHost: 'northwind', castHandoff: 'a shopper asks the assistant about an order, and the generalist hands the order lookup to a specialist', ...BANKING_CARD },
+  health: { castBrand: 'Contoso Health', castAgentId: 'claims-agent', castClientId: 'claims-agent', castHost: 'contoso', castHandoff: 'a member asks the assistant about a claim, and the generalist hands the claim lookup to a specialist', ...BANKING_CARD },
+  finance: { castBrand: 'Fabrikam Bank', castAgentId: 'payments-agent', castClientId: 'payments-agent', castHost: 'fabrikam', castHandoff: 'a customer asks the assistant about their portfolio, and the generalist hands the summary to a specialist', ...BANKING_CARD },
+};
+export const DEFAULT_VERTICAL = 'airlines';
 export const DEFAULT_CAST = VERTICALS[DEFAULT_VERTICAL];
 
 export const unfilled = (text, cast) => [...String(text).matchAll(TOKEN)].map((m) => m[1]).filter((k) => !Object.hasOwn(cast, k));
@@ -23,6 +37,12 @@ export function fillDeep(value, cast) {
   if (value && typeof value === 'object') return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, fillDeep(v, cast)]));
   return value;
 }
+
+// The Agent Card's display words for a cast (see agentCard in a2a.js).
+export const cardFrom = (cast) => ({
+  name: cast.castCardName, description: cast.castCardDesc,
+  skills: [{ id: 'portfolio', name: cast.castSkill1, description: cast.castSkill1Desc }, { id: 'wire', name: cast.castSkill2, description: cast.castSkill2Desc }],
+});
 
 export const verticalFrom = (id) => (Object.hasOwn(VERTICALS, id) ? id : DEFAULT_VERTICAL);
 

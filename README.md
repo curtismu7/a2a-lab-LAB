@@ -11,6 +11,8 @@ Three ideas:
 2. **WHO is acting.** Authorization keys on the specialist's identity, read from the registry on EVERY decision: a registered specialist is PERMITted, the same call from an unregistered identity is DENIED — revoke a specialist and the next handoff moves (UC2.6).
 3. **Least privilege per hop.** The specialist holds only the scope the handoff granted; scope cannot grow across hops. Nested-act chains (depth >= 2) skip the exchanger actor allow-list because the PDP validates the whole chain instead.
 
+**Default story: AirGuard Airlines** (a fictional airline, vertical `airlines`): the page title, the gateway host (`a2a.airguard.example`), the Agent Card words and the story example are airline words. Retail, health and finance stay as vertical packs (header picker or `?vertical=`, or `customer.config.json`); an unknown vertical falls back to airlines. The protocol names (`portfolio-specialist`, `wire-specialist`, `get_portfolio_summary`, `a2a:get_portfolio_summary`) are the real AI-DEMO2 A2A track names and are the same in every pack.
+
 Mock + Real (rule 19): Mock is fully offline (mock gate, mock MFA, mock CIBA). Real toggle mechanics follow rule 19: unconfigured, it is disabled with a how-to tooltip and `POST /api/mode` answers 409. In this build Real is RESERVED — the toggle reports a configured `A2ALAB_REAL_*` env, but no live policy-engine data path is wired yet; Mock is the story.
 
 Scaffold copied from mcp-gateway-lab-LAB and hitl-mfa-lab-LAB (fork rule 4 attribution); every surface here is this lab's own. No cross-repo imports.
@@ -20,7 +22,7 @@ Scaffold copied from mcp-gateway-lab-LAB and hitl-mfa-lab-LAB (fork rule 4 attri
 - `./scripts/run.sh` — host-run on port 7700 (Node >= 26), opens the browser.
 - Docker: `HOST_PORT=7700 docker compose up --build -d` (published on 127.0.0.1 only).
 - Through the shared lab-proxy: `https://local.ping-devops.com:8443/a2a-lab/` (never a raw loopback URL).
-- Tests: `npm ci && npm test` — 78 server + 135 web + 22 packaging tests.
+- Tests: `npm ci && npm test` — 83 server + 151 web + 22 packaging tests.
 
 ## Run from a clone
 

@@ -24,6 +24,10 @@ Standalone mock of **AI-DEMO2 UC2 / UC2.5 / UC2.6 / UC2.7** — A2A nested-act d
 All mock, no tenant, no credentials, netguard blocks all egress, loopback-only ports
 **7700–7709**. Rule 19 Mock/Real toggle present; Real is RESERVED (409 without `A2ALAB_REAL_*`).
 
+## Default story (2026-11-28)
+
+The default vertical is `airlines` (AirGuard Airlines, a fictional airline; fleet change, spec `docs/specs/2026-11-28-airline-default-fleet.md` in AI-DEMO-Standalone). Retail, health and finance remain. Protocol names (`portfolio-specialist`, `wire-specialist`, `get_portfolio_summary`, `a2a:get_portfolio_summary`) are unchanged; only display words moved into the packs (`server/src/cast.js`). The 2026-11-07 notes below describe the banking-flavoured first build.
+
 ## Where everything lives
 
 | Thing | Location |

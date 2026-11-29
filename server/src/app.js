@@ -9,7 +9,7 @@ import { fileURLToPath } from 'node:url';
 import express from 'express';
 import { hostCheck, sameOriginWrites } from './safety.js';
 import { createHealth } from './health.js';
-import { loadCast, verticalFrom, VERTICALS } from './cast.js';
+import { cardFrom, loadCast, verticalFrom, VERTICALS } from './cast.js';
 import { hostedFrom, modeFrom, realAvailableFrom } from './config.js';
 import { buildStory } from './story.js';
 import { DIAGRAM_NAMES, buildDiagram } from './diagramData.js';
@@ -42,6 +42,7 @@ export function createApp({
   api.use(express.json({ limit: '8kb' }));
   api.use('/health', health.router);
   const castFor = (req) => loadCast(configFile, verticalFrom(req.query.vertical));
+  const cardFor = (req) => { const cast = castFor(req); return agentCard({ host: `a2a.${cast.castHost}.example`, card: cardFrom(cast) }); };
   // customer.config.json is read on every request so editing it shows up on reload.
   api.get('/scenarios', (req, res) => { res.set('Cache-Control', 'no-store'); res.json({ ...buildStory(castFor(req), { hosted }), verticals: Object.keys(VERTICALS), hosted }); });
   api.get('/diagram', (req, res) => { res.set('Cache-Control', 'no-store'); res.json(buildDiagram(castFor(req), DIAGRAM_NAMES.includes(req.query.name) ? req.query.name : DIAGRAM_NAMES[0])); });
@@ -75,7 +76,7 @@ export function createApp({
   // discovery document; the TOOL call is what requires the bearer.
   api.get('/a2a/agent-card', (req, res) => {
     res.set('Cache-Control', 'no-store');
-    res.json(agentCard({ host: `a2a.${castFor(req).castHost}.example` }));
+    res.json(cardFor(req));
   });
 
   // The registry board (UC2.6): per-workspace flips move the very next decision.
@@ -215,7 +216,7 @@ export function createApp({
   // The protocol-faithful well-known path (UC2.7): also mounted outside /api.
   app.get('/a2a/agent-card', (req, res) => {
     res.set('Cache-Control', 'no-store');
-    res.json(agentCard({ host: `a2a.${castFor(req).castHost}.example` }));
+    res.json(cardFor(req));
   });
 
   if (fs.existsSync(path.join(WEB_DIST, 'index.html'))) {

@@ -10,7 +10,7 @@ vi.mock("../api", () => ({
   setRegistration: vi.fn(async (p) => ({ ok: true, status: 200, body: { ...p, specialists: [] } })),
   exchangeOne: vi.fn(),
   exchangeTwo: vi.fn(),
-  getAgentCard: vi.fn(async () => ({ name: "Generalist Banking Agent", skills: [{ id: "portfolio" }] })),
+  getAgentCard: vi.fn(async () => ({ name: "Generalist Travel Agent", skills: [{ id: "portfolio" }] })),
   getRunObservability: vi.fn(async () => ({ record: null, message: "No run yet" })),
 }));
 
@@ -110,7 +110,7 @@ describe("PolicyGate", () => {
 
   it("renders the Agent Card panel and the fact statuses", async () => {
     render(<PolicyGate story={STORY} resetSignal={0} requestedId={null} onSelect={() => {}} />);
-    await waitFor(() => expect(screen.getByTestId("agent-card").textContent).toContain("Generalist Banking Agent"));
+    await waitFor(() => expect(screen.getByTestId("agent-card").textContent).toContain("Generalist Travel Agent"));
     expect(screen.getByTestId("facts").textContent).toContain("measured");
   });
 
@@ -130,7 +130,7 @@ describe("PolicyGate", () => {
     await user.click(screen.getByTestId("agent-card-raw"));
     const raw = screen.getByTestId("agent-card");
     expect(raw.tagName).toBe("PRE");
-    expect(raw.textContent).toContain('"name": "Generalist Banking Agent"');
+    expect(raw.textContent).toContain('"name": "Generalist Travel Agent"');
     expect(raw.querySelector(".jtok--hot")?.textContent).toBe('"name"');
     expect(raw.className).not.toMatch(/max|scroll/);
     expect(screen.getByTestId("agent-card-box").querySelector(".jsonbox__toggle").textContent).toBe("FormJSON");
