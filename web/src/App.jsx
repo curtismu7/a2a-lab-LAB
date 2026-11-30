@@ -12,18 +12,22 @@ import { readReturnContext } from "./return-link/returnTargets.js";
 import { scenarioFor, verticalFor } from "./handoffMap";
 import { getJson, resetWorkspace, setMode } from "./api";
 import VerifyMark from "./components/VerifyMark.jsx";
+import ModeModal from "./mode-modal/ModeModal.jsx";
 
 export const TABS = [
   { id: "gate", label: "Delegation & entitlement" },
   { id: "diagram", label: "Diagram" },
   { id: "talk", label: "Talk track" },
 ];
-// The banner is never blank and never claims "not hosted" before it knows: until /api/info or /api/scenarios answers (or if both fail)
-// it says both, honestly.
+// The Real-or-mock modal replaced the long simulation banner. Until /api/info answers (and if it fails) the mode is not known, so the modal shows nothing
+// (mode={null}) rather than a wrong MOCK. Hosted is Mock only, so it is a Mock line, not a mode.
 const TAIL = "Nothing here calls a real gateway, identity provider or tenant.";
-export const BANNER_UNKNOWN = `SIMULATED / HOSTED SIMULATION: a mock A2A delegation chain, a mock Agent Card registry and a mock RFC 8693 exchange. ${TAIL}`;
-const BANNER_LOCAL = `SIMULATED: a mock A2A delegation chain, a mock Agent Card registry and a mock RFC 8693 exchange. ${TAIL}`;
-const BANNER_HOSTED = `HOSTED SIMULATION: a mock A2A delegation chain, a mock Agent Card registry and a mock RFC 8693 exchange. ${TAIL}`;
+const CHAIN = "a mock A2A delegation chain, a mock Agent Card registry and a mock RFC 8693 exchange";
+export const MODE_LINES = {
+  mock: `Everything on this page is simulated: ${CHAIN}. ${TAIL}`,
+  hosted: `Hosted simulation: ${CHAIN}. ${TAIL}`,
+  real: `Real is reserved in this build: it has no live data path, so the runs still use ${CHAIN}. ${TAIL}`,
+};
 
 const hashParts = () => {
   const h = window.location.hash.replace("#", "");
@@ -78,8 +82,8 @@ export default function App() {
     setResetMsg(ok ? "Reset: your workspace's directory flips and runs are back to defaults." : "Reset failed on the server; the view was reset.");
   }, []);
 
-  const hosted = story ? !!story.hosted : info ? !!info.hosted : null;
-  const banner = story ? story.banner : hosted === true ? BANNER_HOSTED : hosted === false ? BANNER_LOCAL : BANNER_UNKNOWN;
+  const hosted = story ? !!story.hosted : !!(info && info.hosted);
+  const mockLine = hosted ? MODE_LINES.hosted : MODE_LINES.mock;
   return (
     <div className={`app${presenter ? " app--presenter" : ""}`}>
       <header className="shell-bar">
@@ -110,7 +114,6 @@ export default function App() {
         </TopMenu>
       </header>
       <main className="page">
-        <p className="banner" role="status" data-testid="banner">{banner}</p>
         <ReturnLink app="a2a-lab" />
         {error && <p className="app-error" role="alert">Could not load the lab ({error}). Is the server running?</p>}
         <p className="sr-only" role="status" aria-live="polite">{resetMsg}</p>
@@ -142,6 +145,7 @@ export default function App() {
           )}
         </div>
       </main>
+      <ModeModal mode={info ? (info.mode === "real" ? "real" : "mock") : null} lines={{ mock: mockLine, real: MODE_LINES.real }} storageKey="a2a-mode" />
     </div>
   );
 }
