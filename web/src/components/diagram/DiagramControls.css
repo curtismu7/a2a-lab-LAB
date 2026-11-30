@@ -35,7 +35,7 @@
 .dc-zoom-btn:disabled { color: var(--dc-grey-3); cursor: not-allowed; }
 
 .dc-zoom-label {
-  font-size: 0.8rem;
+  font-size: var(--fs-xs);
   font-weight: 600;
   color: var(--th-text);
   min-width: 2.8rem;
@@ -75,7 +75,7 @@
   padding: 0.25rem 0.7rem;
   border: none;
   border-radius: var(--btn-radius);
-  font-size: 0.8rem;
+  font-size: var(--fs-xs);
   font-weight: 600;
   cursor: pointer;
   transition: background 0.15s;
@@ -87,17 +87,17 @@
   cursor: not-allowed;
 }
 
-.dc-ctrl-btn--simulate { background: var(--dc-red); color: var(--dc-white); }
-.dc-ctrl-btn--simulate:hover:not(:disabled) { background: var(--dc-navy); }
+.dc-ctrl-btn--simulate { background: var(--accent-gradient); color: var(--on-accent); }
+.dc-ctrl-btn--simulate:hover:not(:disabled) { filter: brightness(1.05); }
 
-.dc-ctrl-btn--pause  { background: var(--dc-warn); color: var(--dc-white); }
-.dc-ctrl-btn--pause:hover:not(:disabled)  { background: var(--dc-amber); }
+.dc-ctrl-btn--pause  { background: var(--dc-white); color: var(--dc-ink); border: 1px solid var(--dc-grey-2); }
+.dc-ctrl-btn--pause:hover:not(:disabled)  { background: var(--dc-inset); }
 
-.dc-ctrl-btn--resume { background: var(--dc-green); color: var(--dc-white); }
-.dc-ctrl-btn--resume:hover:not(:disabled) { background: var(--dc-green-hover); }
+.dc-ctrl-btn--resume { background: var(--dc-white); color: var(--dc-ink); border: 1px solid var(--dc-grey-2); }
+.dc-ctrl-btn--resume:hover:not(:disabled) { background: var(--dc-inset); }
 
-.dc-ctrl-btn--next   { background: var(--dc-red); color: var(--dc-white); }
-.dc-ctrl-btn--next:hover:not(:disabled)   { background: var(--dc-navy); }
+.dc-ctrl-btn--next   { background: var(--dc-white); color: var(--dc-ink); border: 1px solid var(--dc-grey-2); }
+.dc-ctrl-btn--next:hover:not(:disabled)   { background: var(--dc-inset); }
 
 .dc-ctrl-btn--stop   { background: var(--dc-grey-1); color: var(--dc-ink); }
 .dc-ctrl-btn--stop:hover:not(:disabled)   { background: var(--dc-grey-2); }
@@ -130,7 +130,7 @@
   display: inline-flex;
   align-items: center;
   gap: 0.4rem;
-  font-size: 0.78rem;
+  font-size: var(--fs-xs);
   color: var(--th-text);
   transition: opacity 0.2s;
 }

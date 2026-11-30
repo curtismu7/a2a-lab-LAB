@@ -137,7 +137,7 @@ function AgentCall({ tools, cast, vertical, onResult, user }) {
         </div>
       </div>
       <div className="agent-call-bottom">
-        <div className="seg" role="group" aria-label="Handoff steps">
+        <div className="actions" role="group" aria-label="Handoff steps">
           <button type="button" className="primary" onClick={doExchangeOne} data-testid="ex1-run">1. Consent &amp; exchange</button>
           <button type="button" onClick={doExchangeTwo} disabled={!t1} data-testid="ex2-run">2. Handoff to specialist</button>
           <button type="button" onClick={call} disabled={!t2} data-testid="call-run">3. Call as the specialist</button>
@@ -175,7 +175,7 @@ function RegistryBoard({ vertical, onChanged }) {
       <p className="muted">The registry is read on EVERY decision — authorization keys on WHO is acting, not just who they act for. Register or revoke a specialist and the next handoff moves. Flips are per workspace.</p>
       <label htmlFor="reg-name">Specialist</label>
       <input id="reg-name" type="text" maxLength={64} value={name} onChange={(e) => setName(e.target.value)} data-testid="reg-name" />
-      <div className="seg" role="group" aria-label="Registration flips">
+      <div className="actions" role="group" aria-label="Registration flips">
         <button type="button" data-testid="reg-add" onClick={() => flip(true)}>Register</button>
         <button type="button" data-testid="reg-remove" onClick={() => flip(false)}>Revoke</button>
       </div>
@@ -245,7 +245,7 @@ export default function PolicyGate({ story, resetSignal, requestedId, onSelect, 
     <div className="gate">
       <section className="panel" aria-labelledby="sc-h">
         <h2><span className="step-num" aria-hidden="true">1</span>Scenarios</h2>
-        <div className="seg" role="group" aria-label="Scenario">
+        <div className="actions" role="group" aria-label="Scenario">
           {story.scenarios.map((s) => <button key={s.id} type="button" aria-pressed={s.id === id} onClick={() => { setId(s.id); if (onSelect) onSelect(s.id); }}>{s.title}</button>)}
         </div>
         <p className="lesson" data-testid="lesson">{scenario.lesson}</p>

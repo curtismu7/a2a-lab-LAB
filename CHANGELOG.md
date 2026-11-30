@@ -1,5 +1,8 @@
 # Changelog
 
+## 2026-11-30: final UI standard
+- The shared one-row header (tabs left, one View menu for theme and text size, a menu sheet on narrow screens), one palette from standalone-ui.css through th-bridge, the neutral selection, and type that follows Text size. See docs/FINAL-UI-CONVERSION.md for what is parked.
+
 ## Unreleased
 - AirGuard Airlines (a fictional airline) is the default story: new `airlines` vertical pack, now the default (server and web); the page shows the story title; the Agent Card's display words (name, skills) and the story example come from the pack. Retail, health and finance stay. Protocol names and the scope are unchanged.
 - The airlines pack has its own specialist ids, tool and scope (`itinerary-specialist`, `rebooking-specialist`, `get_itinerary_summary`, `a2a:get_itinerary_summary`), so the default run shows no finance word in the result, trace, tokens, registry or Agent Card (skill ids too). They are pack tokens (`castSpecialist1/2`, `castTool`, `castScope`, `castSkill1Id/2Id`); retail, health and finance keep the original names. The registry is now per workspace and per pack, `GET /api/scenarios` also returns `vertical`, and the page sends `?vertical=` on every call. Test: `server/test/airline-words.test.js`.
