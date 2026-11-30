@@ -83,6 +83,11 @@ export default function App() {
   }, []);
 
   const hosted = story ? !!story.hosted : !!(info && info.hosted);
+  const verticals = story ? story.verticals : ["airlines"];
+  const tabLinks = TABS.map((t) => (
+    <a key={t.id} href={`#${t.id}`} aria-current={tab === t.id ? "page" : undefined}
+      onClick={(e) => { e.preventDefault(); select(t.id); }}>{t.label}</a>
+  ));
   const mockLine = hosted ? MODE_LINES.hosted : MODE_LINES.mock;
   return (
     <div className={`app${presenter ? " app--presenter" : ""}`}>
@@ -91,26 +96,28 @@ export default function App() {
           <span className="shell-logo" aria-hidden="true">A2A</span>
           <h1>A2A Lab</h1>
           {info && info.mode === "real"
-            ? <span className="shell-badge shell-badge--real" data-testid="mode-badge">Real</span>
-            : <span className="shell-badge" data-testid="mode-badge">Mock</span>}
+            ? <span className="mode-chip" data-mode="real" data-testid="mode-badge">Real</span>
+            : <span className="mode-chip" data-mode="mock" data-testid="mode-badge">Mock</span>}
         </span>
-        <nav className="shell-nav" aria-label="Lab sections">
-          {TABS.map((t) => (
-            <a key={t.id} href={`#${t.id}`} aria-current={tab === t.id ? "page" : undefined}
-              onClick={(e) => { e.preventDefault(); select(t.id); }}>{t.label}</a>
-          ))}
-        </nav>
+        <nav className="shell-nav shell-bar__nav" aria-label="Lab sections">{tabLinks}</nav>
         <TopMenu
           mode={{ value: info ? info.mode : "mock", onChange: async (m) => { const res = await setMode(m).catch(() => ({ ok: false })); if (res.ok) window.location.reload(); else setResetMsg(res.body?.detail || "Could not switch mode."); }, realAvailable: info ? info.realAvailable : null }}
+          vertical={{ value: vertical, onChange: setVertical, options: verticals }}
           theme={{ value: theme, onChange: setTheme }}
           fontSize={{ value: fontStep, onChange: setFontStep }}
           present={{ active: presenter, onToggle: () => setPresenter((v) => !v) }}
           talkTrack={{ active: talkOpen, onToggle: () => setTalkOpen((v) => !v) }}
           help={{ onClick: () => setHelpOpen(true), title: "What this lab is, and what is simulated" }}
           onReset={reset}
+          extra={<><VerifyMark id="a2a-lab" /><ReturnLink app="a2a-lab" variant="header" /></>}
         >
-          <VerifyMark id="a2a-lab" />
-          <ReturnLink app="a2a-lab" variant="header" />
+          {/* TopMenu draws its children in the row and again in the phone sheet; app.css shows these in the sheet only. */}
+          <div className="sheet__nav">
+            {tabLinks}
+            <div className="seg" role="group" aria-label="Vertical">
+              {verticals.map((v) => <button key={v} type="button" aria-pressed={v === vertical} onClick={() => setVertical(v)}>{v}</button>)}
+            </div>
+          </div>
         </TopMenu>
       </header>
       <main className="page">
@@ -121,11 +128,6 @@ export default function App() {
           <div className="page-head">
             {story && <h2 className="page-title" data-testid="story-title">{story.title}</h2>}
             {story && <p className="intro">{story.intro}</p>}
-            <label className="inline">Vertical{" "}
-              <select value={vertical} onChange={(e) => setVertical(e.target.value)}>
-                {(story ? story.verticals : ["airlines"]).map((v) => <option key={v} value={v}>{v}</option>)}
-              </select>
-            </label>
           </div>
         )}
         <div id={`panel-${tab}`}>

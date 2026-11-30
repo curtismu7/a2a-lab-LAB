@@ -82,6 +82,17 @@ describe("one palette and type (rules T4, T5)", () => {
     expect(read("app.css")).toMatch(/html\s*\{[^}]*font-size:\s*var\(--fs, 16px\)/);
   });
 
+  it("the lab's own markup never borrows the shared segmented control's class for a row of buttons", () => {
+    expect(fs.readFileSync(path.join(src, "components/PolicyGate.jsx"), "utf8")).not.toMatch(/className="seg"/);
+    expect(read("app.css")).not.toMatch(/(^|\})\s*\.seg\b/);
+  });
+
+  it("the header's tabs give way to the menu sheet below 600px, and one diagram control at most is red", () => {
+    expect(read("app.css")).toMatch(/@container shell \(max-width: 599px\) \{ \.shell-nav \{ display: none; \} \}/);
+    const reds = read("components/diagram/DiagramControls.css").match(/\.dc-ctrl-btn--[a-z]+[^{]*\{[^}]*accent-gradient/g) || [];
+    expect(reds).toHaveLength(1);
+  });
+
   it("red is never a selection, a step number or a tab in the lab's CSS, and nothing is all caps", () => {
     const css = read("app.css");
     for (const rule of css.match(/[^{}]+\{[^}]*\}/g)) {
