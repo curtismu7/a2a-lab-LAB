@@ -6,25 +6,27 @@ import { setJsonView } from "./JsonPane.jsx";
 
 vi.mock("../api", () => ({
   runTool: vi.fn(),
-  getRegistry: vi.fn(async () => ({ specialists: ["portfolio-specialist", "wire-specialist"] })),
+  getRegistry: vi.fn(async () => ({ specialists: ["itinerary-specialist", "rebooking-specialist"] })),
   setRegistration: vi.fn(async (p) => ({ ok: true, status: 200, body: { ...p, specialists: [] } })),
   exchangeOne: vi.fn(),
   exchangeTwo: vi.fn(),
-  getAgentCard: vi.fn(async () => ({ name: "Generalist Banking Agent", skills: [{ id: "portfolio" }] })),
+  getAgentCard: vi.fn(async () => ({ name: "Generalist Travel Agent", skills: [{ id: "itinerary" }] })),
   getRunObservability: vi.fn(async () => ({ record: null, message: "No run yet" })),
 }));
 
 import { runTool, exchangeOne, exchangeTwo } from "../api";
 
 const STORY = {
+  vertical: "airlines",
+  cast: { castSpecialist1: "itinerary-specialist", castSpecialist2: "rebooking-specialist", castTool: "get_itinerary_summary", castScope: "a2a:get_itinerary_summary" },
   tokenLabel: "TOKEN-LABEL",
-  tools: [{ name: "get_portfolio_summary", tier: "specialist", lesson: "" }],
+  tools: [{ name: "get_itinerary_summary", tier: "specialist", lesson: "" }],
   facts: [{ id: "f1", status: "measured", text: "a fact", source: "src" }],
   scenarios: [
-    { id: "a2a-handoff", title: "UC2 handoff", user: "demoUser", generalist: "generalist-agent", specialist: "portfolio-specialist", scope: "a2a:get_portfolio_summary", expected: "PERMIT", lesson: "the lesson" },
-    { id: "a2a-unregistered", title: "UC2.6 unregistered", user: "demoUser", generalist: "generalist-agent", specialist: "rogue-specialist", scope: "a2a:get_portfolio_summary", expected: "DENY", lesson: "denied" },
-    { id: "a2a-plain-act", title: "plain act", user: "demoUser", generalist: "generalist-agent", specialist: null, scope: "a2a:get_portfolio_summary", expected: "DENY", lesson: "refused" },
-    { id: "a2a-protocol", title: "protocol beat", user: "demoUser", generalist: "generalist-agent", specialist: "portfolio-specialist", scope: "a2a:get_portfolio_summary", protocolProbe: true, expected: "PERMIT", lesson: "401 first" },
+    { id: "a2a-handoff", title: "UC2 handoff", user: "demoUser", generalist: "generalist-agent", specialist: "itinerary-specialist", scope: "a2a:get_itinerary_summary", expected: "PERMIT", lesson: "the lesson" },
+    { id: "a2a-unregistered", title: "UC2.6 unregistered", user: "demoUser", generalist: "generalist-agent", specialist: "rogue-specialist", scope: "a2a:get_itinerary_summary", expected: "DENY", lesson: "denied" },
+    { id: "a2a-plain-act", title: "plain act", user: "demoUser", generalist: "generalist-agent", specialist: null, scope: "a2a:get_itinerary_summary", expected: "DENY", lesson: "refused" },
+    { id: "a2a-protocol", title: "protocol beat", user: "demoUser", generalist: "generalist-agent", specialist: "itinerary-specialist", scope: "a2a:get_itinerary_summary", protocolProbe: true, expected: "PERMIT", lesson: "401 first" },
   ],
 };
 
@@ -34,7 +36,7 @@ describe("Verdict", () => {
   it("renders the empty state and the A2A stage wording", () => {
     render(<Verdict run={null} />);
     expect(screen.getByTestId("verdict-empty")).toBeTruthy();
-    render(<Verdict run={{ decision: "PERMIT", stage: "policy", user: "u", act: { sub: "s", act: { sub: "g" } }, chainDepth: 2, scope: "a2a:get_portfolio_summary" }} />);
+    render(<Verdict run={{ decision: "PERMIT", stage: "policy", user: "u", act: { sub: "s", act: { sub: "g" } }, chainDepth: 2, scope: "a2a:get_itinerary_summary" }} />);
     expect(screen.getByTestId("verdict").textContent).toContain("fully attributable");
     expect(screen.getByTestId("who").textContent).toContain("s -> g");
     expect(screen.getByTestId("who").textContent).toContain("chain depth 2");
@@ -51,17 +53,17 @@ describe("Hops", () => {
 
 describe("PolicyGate", () => {
   it("runs the happy handoff: exchange #1, #2, then the gated call", async () => {
-    const t1 = { sub: "demoUser", act: { sub: "generalist-agent" }, scope: "a2a:get_portfolio_summary" };
-    const t2 = { sub: "demoUser", act: { sub: "portfolio-specialist", act: { sub: "generalist-agent" } }, scope: "a2a:get_portfolio_summary" };
+    const t1 = { sub: "demoUser", act: { sub: "generalist-agent" }, scope: "a2a:get_itinerary_summary" };
+    const t2 = { sub: "demoUser", act: { sub: "itinerary-specialist", act: { sub: "generalist-agent" } }, scope: "a2a:get_itinerary_summary" };
     exchangeOne.mockResolvedValue({ ok: true, body: { token: t1 } });
     exchangeTwo.mockResolvedValue({ ok: true, body: { token: t2 } });
     runTool.mockResolvedValue({ ok: true, status: 200, body: { decision: "PERMIT", stage: "policy", user: "demoUser", act: t2.act, chainDepth: 2, scope: t2.scope, hops: [{ n: 1, label: "x", request: "r", response: "s" }], traceId: "t" } });
     const user = userEvent.setup();
     render(<PolicyGate story={STORY} resetSignal={0} requestedId={null} onSelect={() => {}} />);
     await waitFor(() => expect(screen.getByTestId("verdict").textContent).toContain("PERMITTED"));
-    expect(exchangeOne).toHaveBeenCalledWith({ user: "demoUser", generalist: "generalist-agent", scope: "a2a:get_portfolio_summary" });
-    expect(exchangeTwo).toHaveBeenCalledWith({ generalistToken: t1, specialist: "portfolio-specialist", scope: "a2a:get_portfolio_summary" });
-    expect(runTool).toHaveBeenCalledWith({ token: t2, tool: "get_portfolio_summary" });
+    expect(exchangeOne).toHaveBeenCalledWith({ user: "demoUser", generalist: "generalist-agent", scope: "a2a:get_itinerary_summary" }, "airlines");
+    expect(exchangeTwo).toHaveBeenCalledWith({ generalistToken: t1, specialist: "itinerary-specialist", scope: "a2a:get_itinerary_summary" }, "airlines");
+    expect(runTool).toHaveBeenCalledWith({ token: t2, tool: "get_itinerary_summary" }, "airlines");
     await user.click(screen.getByTestId("ex2-run"));
   });
 
@@ -93,7 +95,7 @@ describe("PolicyGate", () => {
     runTool.mockResolvedValueOnce({ ok: true, status: 200, body: { decision: "PERMIT", stage: "policy", user: "u", act: t2.act, chainDepth: 2, hops: [], traceId: "t" } });
     render(<PolicyGate story={STORY} resetSignal={0} requestedId="a2a-protocol" onSelect={() => {}} />);
     await waitFor(() => expect(screen.getByTestId("verdict").textContent).toContain("PERMITTED"));
-    expect(runTool).toHaveBeenNthCalledWith(1, { tool: "get_portfolio_summary" });
+    expect(runTool).toHaveBeenNthCalledWith(1, { tool: "get_itinerary_summary" }, "airlines");
     // the 401 hop data is rendered in the hops panel of the final permit run is separate; assert the call order instead
     expect(exchangeOne).toHaveBeenCalled();
   });
@@ -110,7 +112,7 @@ describe("PolicyGate", () => {
 
   it("renders the Agent Card panel and the fact statuses", async () => {
     render(<PolicyGate story={STORY} resetSignal={0} requestedId={null} onSelect={() => {}} />);
-    await waitFor(() => expect(screen.getByTestId("agent-card").textContent).toContain("Generalist Banking Agent"));
+    await waitFor(() => expect(screen.getByTestId("agent-card").textContent).toContain("Generalist Travel Agent"));
     expect(screen.getByTestId("facts").textContent).toContain("measured");
   });
 
@@ -130,14 +132,14 @@ describe("PolicyGate", () => {
     await user.click(screen.getByTestId("agent-card-raw"));
     const raw = screen.getByTestId("agent-card");
     expect(raw.tagName).toBe("PRE");
-    expect(raw.textContent).toContain('"name": "Generalist Banking Agent"');
+    expect(raw.textContent).toContain('"name": "Generalist Travel Agent"');
     expect(raw.querySelector(".jtok--hot")?.textContent).toBe('"name"');
     expect(raw.className).not.toMatch(/max|scroll/);
     expect(screen.getByTestId("agent-card-box").querySelector(".jsonbox__toggle").textContent).toBe("FormJSON");
   });
 
   it("Rule 24: a hop's HTTP transcript with a JSON body keeps its headers as text and gives the body its own Form | JSON pane", () => {
-    const request = 'POST https://a2a.example/a2a\nAuthorization: Bearer <delegated: sub=u>\ncontent-type: application/json\n\n{"jsonrpc":"2.0","id":1,"method":"message/send","params":{"skill":"get_portfolio_summary"}}';
+    const request = 'POST https://a2a.example/a2a\nAuthorization: Bearer <delegated: sub=u>\ncontent-type: application/json\n\n{"jsonrpc":"2.0","id":1,"method":"message/send","params":{"skill":"get_itinerary_summary"}}';
     render(<Hops hops={[{ n: 1, label: "one", request, response: "traceparent: 00-aa-bb-01" }]} traceId="abc" />);
     const head = screen.getByLabelText("Request of hop 1 headers");
     expect(head.tagName).toBe("PRE");

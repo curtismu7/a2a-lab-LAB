@@ -10,24 +10,25 @@
 //     without the bearer is a real 401 before anything else.
 // Pure functions + in-process stores: no I/O, no clocks inside decisions (timestamps injected).
 
+import { DEFAULT_CAST, cardFrom } from './cast.js';
+
 export const LIMITS = { clientId: 64, audience: 100, scope: 200, card: 4096, name: 64 };
 
 export const A2A_AUDIENCE = 'a2a-gateway';
 
-/** The generalist's Agent Card (UC2.7 protocol beat, mock of the A2A spec's well-known doc). */
-export function agentCard({ host = 'a2a.generalist.example' } = {}) {
+const DEFAULT_CARD = cardFrom(DEFAULT_CAST);
+
+/** The generalist's Agent Card (UC2.7 protocol beat, mock of the A2A spec's well-known doc). `card` carries the pack's display words. */
+export function agentCard({ host = 'a2a.generalist.example', card = DEFAULT_CARD } = {}) {
   return {
-    name: 'Generalist Banking Agent',
-    description: 'Routes banking tasks to registered specialist sub-agents.',
+    name: card.name,
+    description: card.description,
     url: `https://${host}/a2a`,
     protocolVersion: '0.2.9',
     capabilities: { streaming: false, pushNotifications: false },
     defaultInputModes: ['text'],
     defaultOutputModes: ['text'],
-    skills: [
-      { id: 'portfolio', name: 'Portfolio summary', description: 'Specialist: portfolio summary via the A2A gateway.' },
-      { id: 'wire', name: 'Wire support', description: 'Specialist: wire-transfer support via the A2A gateway.' },
-    ],
+    skills: card.skills,
   };
 }
 
@@ -49,7 +50,7 @@ export function actChainDepth(act) {
 }
 
 /** RFC 8693 exchange #1: user consents; the generalist acts for them. */
-export function exchangeOne({ userSub, generalistClientId, scope = 'a2a:get_portfolio_summary', now = Date.now, ttlSeconds = 600 } = {}) {
+export function exchangeOne({ userSub, generalistClientId, scope = DEFAULT_CAST.castScope, now = Date.now, ttlSeconds = 600 } = {}) {
   const sub = clean(userSub, LIMITS.clientId);
   const actor = clean(generalistClientId, LIMITS.clientId);
   if (!sub) throw new A2AInputError('user_required', 'userSub is required: a delegated token always acts for a real human');
@@ -67,7 +68,7 @@ export function exchangeOne({ userSub, generalistClientId, scope = 'a2a:get_port
  * act={specialist, act:{generalist}}. The handoff narrows scope — the specialist token
  * carries ONLY the scope the handoff granted (least privilege across agent hops).
  */
-export function exchangeTwo({ generalistToken, specialistClientId, scope = 'a2a:get_portfolio_summary', now = Date.now, ttlSeconds = 300 } = {}) {
+export function exchangeTwo({ generalistToken, specialistClientId, scope = DEFAULT_CAST.castScope, now = Date.now, ttlSeconds = 300 } = {}) {
   if (generalistToken == null || typeof generalistToken !== 'object' || Array.isArray(generalistToken)) {
     throw new A2AInputError('bad_token', 'the generalist token from exchange #1 is required');
   }
@@ -94,7 +95,7 @@ export function exchangeTwo({ generalistToken, specialistClientId, scope = 'a2a:
  * SPECIALIST identity is registered. Keys on WHO is acting, not just who they act for.
  * @returns {{ decision: 'PERMIT'|'DENY', code: string|null, reason: string }}
  */
-export function evaluateA2a({ token, registeredSpecialists, requiredScope = 'a2a:get_portfolio_summary', now = Date.now, upstreamAudiences = [] } = {}) {
+export function evaluateA2a({ token, registeredSpecialists, requiredScope = DEFAULT_CAST.castScope, now = Date.now, upstreamAudiences = [] } = {}) {
   if (token == null || typeof token !== 'object' || Array.isArray(token)) {
     return { decision: 'DENY', code: 'invalid_token', reason: 'token missing or malformed' };
   }
@@ -134,7 +135,7 @@ export function evaluateA2a({ token, registeredSpecialists, requiredScope = 'a2a
 }
 
 /** The registry store (UC2.6 live flip): register/revoke a specialist; the next decision moves. */
-export function createRegistry({ seeded = ['portfolio-specialist', 'wire-specialist'] } = {}) {
+export function createRegistry({ seeded = [DEFAULT_CAST.castSpecialist1, DEFAULT_CAST.castSpecialist2] } = {}) {
   let set = new Set(seeded.map((s) => clean(s, LIMITS.clientId)));
   return {
     all() { return [...set]; },

@@ -21,7 +21,7 @@ describe("hand-off from Customer Agent LAB", () => {
   it("every mapped use case names a real scenario, every mapped vertical a real vertical", () => {
     const ids = SCENARIOS.map((s) => s.id);
     for (const s of Object.values(UC_SCENARIO)) expect(ids).toContain(s);
-    for (const v of ["banking", "healthcare", "retail"]) expect(Object.keys(VERTICALS)).toContain(verticalFor({ vertical: v }));
+    for (const v of ["banking", "healthcare", "retail", "airline", "airlines"]) expect(Object.keys(VERTICALS)).toContain(verticalFor({ vertical: v }));
     expect(scenarioFor({ uc: "UC37" })).toBeNull();
     expect(scenarioFor({ uc: "toString" })).toBeNull();
     expect(verticalFor({ vertical: "constructor" })).toBeNull();
@@ -54,6 +54,6 @@ describe("hand-off from Customer Agent LAB", () => {
       await waitFor(() => expect(screen.getByTestId("pg").textContent).toBe("null"));
       cleanup();
     }
-    expect(calls.filter((u) => u.startsWith("/api/scenarios")).every((u) => u.endsWith("retail"))).toBe(true);
+    expect(calls.filter((u) => u.startsWith("/api/scenarios")).every((u) => u.endsWith("airlines"))).toBe(true);
   });
 });

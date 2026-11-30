@@ -9,7 +9,7 @@ import { fileURLToPath } from 'node:url';
 import express from 'express';
 import { hostCheck, sameOriginWrites } from './safety.js';
 import { createHealth } from './health.js';
-import { loadCast, verticalFrom, VERTICALS } from './cast.js';
+import { cardFrom, loadCast, verticalFrom, VERTICALS } from './cast.js';
 import { hostedFrom, modeFrom, realAvailableFrom } from './config.js';
 import { buildStory } from './story.js';
 import { DIAGRAM_NAMES, buildDiagram } from './diagramData.js';
@@ -25,11 +25,10 @@ const CONFIG = process.env.CUSTOMER_CONFIG || path.resolve(HERE, '../../customer
 
 const GENERALIST = 'generalist-agent';
 const UPSTREAM_AUDIENCES = ['mcp-portfolio.internal'];
-const REQUIRED_SCOPE = 'a2a:get_portfolio_summary';
 
 export function createApp({
   health = createHealth(), configFile = CONFIG, hosted = false,
-  workspaces = createWorkspaces({ makeRegistry: () => createRegistry({}) }),
+  workspaces = createWorkspaces(),
   log = (line) => process.stdout.write(`${line}\n`),
 } = {}) {
   const app = express();
@@ -42,8 +41,18 @@ export function createApp({
   api.use(express.json({ limit: '8kb' }));
   api.use('/health', health.router);
   const castFor = (req) => loadCast(configFile, verticalFrom(req.query.vertical));
+  // The registry is per workspace AND per vertical pack: each pack seeds its own specialists, and a flip in one never moves another.
+  const registryFor = (ws, req) => {
+    const v = workspaces.state(ws);
+    const id = verticalFrom(req.query.vertical);
+    v.registries = v.registries || {};
+    const cast = castFor(req);
+    v.registries[id] = v.registries[id] || createRegistry({ seeded: [cast.castSpecialist1, cast.castSpecialist2] });
+    return v.registries[id];
+  };
+  const cardFor = (req) => { const cast = castFor(req); return agentCard({ host: `a2a.${cast.castHost}.example`, card: cardFrom(cast) }); };
   // customer.config.json is read on every request so editing it shows up on reload.
-  api.get('/scenarios', (req, res) => { res.set('Cache-Control', 'no-store'); res.json({ ...buildStory(castFor(req), { hosted }), verticals: Object.keys(VERTICALS), hosted }); });
+  api.get('/scenarios', (req, res) => { res.set('Cache-Control', 'no-store'); res.json({ ...buildStory(castFor(req), { hosted }), verticals: Object.keys(VERTICALS), vertical: verticalFrom(req.query.vertical), hosted }); });
   api.get('/diagram', (req, res) => { res.set('Cache-Control', 'no-store'); res.json(buildDiagram(castFor(req), DIAGRAM_NAMES.includes(req.query.name) ? req.query.name : DIAGRAM_NAMES[0])); });
   // What this build is, for the Real-or-mock modal and for verifying a deploy by content (not by a 200).
   api.get('/info', (_req, res) => { res.set('Cache-Control', 'no-store'); res.json({ mode: modeFrom(), source: modeFrom(), simulated: true, hosted, realAvailable: realAvailableFrom() }); });
@@ -75,13 +84,12 @@ export function createApp({
   // discovery document; the TOOL call is what requires the bearer.
   api.get('/a2a/agent-card', (req, res) => {
     res.set('Cache-Control', 'no-store');
-    res.json(agentCard({ host: `a2a.${castFor(req).castHost}.example` }));
+    res.json(cardFor(req));
   });
 
   // The registry board (UC2.6): per-workspace flips move the very next decision.
-  api.get('/registry', withWorkspace((ws, _req, res) => {
-    const v = workspaces.state(ws);
-    const reg = v.registry || createRegistry({});
+  api.get('/registry', withWorkspace((ws, req, res) => {
+    const reg = registryFor(ws, req);
     res.json({ specialists: reg.all(), generalist: GENERALIST, workspace: ws });
   }));
   api.post('/registry/set', withWorkspace((ws, req, res) => {
@@ -89,10 +97,7 @@ export function createApp({
     if (body === null || typeof body !== 'object' || Array.isArray(body)) return res.status(400).json({ error: 'bad_request' });
     if (typeof body.specialist !== 'string' || !body.specialist.trim()) return res.status(400).json({ error: 'name_required', detail: 'body.specialist must be non-empty text' });
     if (typeof body.registered !== 'boolean') return res.status(400).json({ error: 'bad_request', detail: 'body.registered must be a boolean' });
-    const v = workspaces.state(ws);
-    const reg = v.registry || createRegistry({});
-    const all = reg.set(body.specialist.trim().slice(0, LIMITS.name), body.registered);
-    v.registry = reg;
+    const all = registryFor(ws, req).set(body.specialist.trim().slice(0, LIMITS.name), body.registered);
     workspaces.record(ws, { tool: 'registry-set', decision: 'FLIPPED', reason: `${body.specialist.trim()} -> ${body.registered ? 'registered' : 'revoked'}`, token: null });
     observe(ws, { kind: 'registry', layer: 'gateway', outcome: 'info', actor: body.specialist.trim(), code: body.registered ? 'registered' : 'revoked', message: `Agent Card registry: "${body.specialist.trim().slice(0, LIMITS.name)}" was ${body.registered ? 'registered' : 'revoked'}` });
     return res.json({ specialist: body.specialist.trim(), registered: body.registered, specialists: all, workspace: ws });
@@ -104,7 +109,7 @@ export function createApp({
     const user = typeof body.user === 'string' && body.user.trim() ? body.user.trim().slice(0, LIMITS.clientId) : 'demoUser';
     if (typeof body.user === 'string' && !body.user.trim()) return res.status(400).json({ error: 'user_required', detail: 'body.user must be non-empty text' });
     const generalist = typeof body.generalist === 'string' && body.generalist.trim() ? body.generalist.trim().slice(0, LIMITS.clientId) : GENERALIST;
-    const scope = typeof body.scope === 'string' && body.scope.trim() ? body.scope.trim().slice(0, LIMITS.scope) : REQUIRED_SCOPE;
+    const scope = typeof body.scope === 'string' && body.scope.trim() ? body.scope.trim().slice(0, LIMITS.scope) : castFor(req).castScope;
     try {
       const token = exchangeOne({ userSub: user, generalistClientId: generalist, scope, now: () => Date.now() });
       workspaces.record(ws, { tool: 'exchange-1', decision: 'MINTED', reason: `act={${token.act.sub}} for ${token.sub}`, token: null });
@@ -125,8 +130,8 @@ export function createApp({
     const body = req.body;
     if (body === null || typeof body !== 'object' || Array.isArray(body)) return res.status(400).json({ error: 'bad_request' });
     if (body.generalistToken == null) return res.status(400).json({ error: 'token_required', detail: 'body.generalistToken (the exchange-#1 token) is required' });
-    const specialist = typeof body.specialist === 'string' && body.specialist.trim() ? body.specialist.trim().slice(0, LIMITS.clientId) : 'portfolio-specialist';
-    const scope = typeof body.scope === 'string' && body.scope.trim() ? body.scope.trim().slice(0, LIMITS.scope) : REQUIRED_SCOPE;
+    const specialist = typeof body.specialist === 'string' && body.specialist.trim() ? body.specialist.trim().slice(0, LIMITS.clientId) : castFor(req).castSpecialist1;
+    const scope = typeof body.scope === 'string' && body.scope.trim() ? body.scope.trim().slice(0, LIMITS.scope) : castFor(req).castScope;
     try {
       const token = exchangeTwo({ generalistToken: body.generalistToken, specialistClientId: specialist, scope, now: () => Date.now() });
       workspaces.record(ws, { tool: 'exchange-2', decision: 'MINTED', reason: `nested act {${token.act.sub} -> ${token.act.act.sub}} for ${token.sub}, scope [ ${token.scope} ]`, token: null });
@@ -152,13 +157,12 @@ export function createApp({
       observe(ws, { kind: 'tool', layer: 'gateway', outcome: 'refused', actor: null, code: 'missing_bearer', traceId: trace401.traceId, message: 'HTTP 401 missing_bearer: no bearer token, so the A2A gateway refused before any policy ran', detail: { status: 401, code: 'missing_bearer', traceId: trace401.traceId } });
       return res.status(401)
         .set('WWW-Authenticate', `Bearer realm="${A2A_AUDIENCE}", error="invalid_request", error_description="Missing bearer token"`)
-        .json({ decision: 'DENY', stage: 'protocol', code: 'missing_bearer', reason: 'No bearer token: the A2A gateway answers 401 before anything else.', hops: buildHops({ trace: trace401, cast: castFor(req), stage: 'protocol', code: 'missing_bearer', reason: 'no bearer', tool: 'get_portfolio_summary', token: null, registry: [] }) });
+        .json({ decision: 'DENY', stage: 'protocol', code: 'missing_bearer', reason: 'No bearer token: the A2A gateway answers 401 before anything else.', hops: buildHops({ trace: trace401, cast: castFor(req), stage: 'protocol', code: 'missing_bearer', reason: 'no bearer', tool: typeof body.tool === 'string' && body.tool ? body.tool.slice(0, LIMITS.name) : castFor(req).castTool, token: null, registry: [] }) });
     }
-    const tool = typeof body.tool === 'string' && body.tool ? body.tool.slice(0, LIMITS.name) : 'get_portfolio_summary';
-    const v = workspaces.state(ws);
-    const reg = v.registry || createRegistry({});
+    const tool = typeof body.tool === 'string' && body.tool ? body.tool.slice(0, LIMITS.name) : castFor(req).castTool;
+    const reg = registryFor(ws, req);
 
-    const verdict = evaluateA2a({ token: body.token, registeredSpecialists: reg.all(), requiredScope: REQUIRED_SCOPE, now: () => Date.now(), upstreamAudiences: UPSTREAM_AUDIENCES });
+    const verdict = evaluateA2a({ token: body.token, registeredSpecialists: reg.all(), requiredScope: castFor(req).castScope, now: () => Date.now(), upstreamAudiences: UPSTREAM_AUDIENCES });
     workspaces.record(ws, { tool, decision: verdict.decision, reason: verdict.reason, token: body.token, blocked: verdict.code });
     const trace = newTrace(req.headers.traceparent);
     const permit = verdict.decision === 'PERMIT';
@@ -215,7 +219,7 @@ export function createApp({
   // The protocol-faithful well-known path (UC2.7): also mounted outside /api.
   app.get('/a2a/agent-card', (req, res) => {
     res.set('Cache-Control', 'no-store');
-    res.json(agentCard({ host: `a2a.${castFor(req).castHost}.example` }));
+    res.json(cardFor(req));
   });
 
   if (fs.existsSync(path.join(WEB_DIST, 'index.html'))) {

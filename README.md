@@ -11,6 +11,8 @@ Three ideas:
 2. **WHO is acting.** Authorization keys on the specialist's identity, read from the registry on EVERY decision: a registered specialist is PERMITted, the same call from an unregistered identity is DENIED — revoke a specialist and the next handoff moves (UC2.6).
 3. **Least privilege per hop.** The specialist holds only the scope the handoff granted; scope cannot grow across hops. Nested-act chains (depth >= 2) skip the exchanger actor allow-list because the PDP validates the whole chain instead.
 
+**Default story: AirGuard Airlines** (a fictional airline, vertical `airlines`): the page title, the gateway host (`a2a.airguard.example`), the Agent Card words and the story example are airline words. Retail, health and finance stay as vertical packs (header picker or `?vertical=`, or `customer.config.json`); an unknown vertical falls back to airlines. The specialist ids, the tool and the scope are the lab's own mock identifiers (no tenant object, nothing sent anywhere) and are pack tokens too: airlines uses `itinerary-specialist`, `rebooking-specialist`, `get_itinerary_summary` and `a2a:get_itinerary_summary`; retail, health and finance keep `portfolio-specialist`, `wire-specialist`, `get_portfolio_summary` and `a2a:get_portfolio_summary`. The registry is per workspace and per pack.
+
 Mock + Real (rule 19): Mock is fully offline (mock gate, mock MFA, mock CIBA). Real toggle mechanics follow rule 19: unconfigured, it is disabled with a how-to tooltip and `POST /api/mode` answers 409. In this build Real is RESERVED — the toggle reports a configured `A2ALAB_REAL_*` env, but no live policy-engine data path is wired yet; Mock is the story.
 
 Scaffold copied from mcp-gateway-lab-LAB and hitl-mfa-lab-LAB (fork rule 4 attribution); every surface here is this lab's own. No cross-repo imports.
@@ -20,7 +22,7 @@ Scaffold copied from mcp-gateway-lab-LAB and hitl-mfa-lab-LAB (fork rule 4 attri
 - `./scripts/run.sh` — host-run on port 7700 (Node >= 26), opens the browser.
 - Docker: `HOST_PORT=7700 docker compose up --build -d` (published on 127.0.0.1 only).
 - Through the shared lab-proxy: `https://local.ping-devops.com:8443/a2a-lab/` (never a raw loopback URL).
-- Tests: `npm ci && npm test` — 78 server + 135 web + 22 packaging tests.
+- Tests: `npm ci && npm test` — 83 server + 151 web + 22 packaging tests.
 
 ## Run from a clone
 
@@ -64,7 +66,7 @@ If the port is taken:
 ## Surface
 
 - `GET /api/a2a/agent-card` — the generalist agent's card (skills, endpoint).
-- `GET /api/registry` / `POST /api/registry/set` — the specialist registry (seeded: `portfolio-specialist`, `wire-specialist`); read on every decision.
+- `GET /api/registry` / `POST /api/registry/set` — the specialist registry (seeded with the pack's two specialists: airlines `itinerary-specialist`, `rebooking-specialist`; the other packs `portfolio-specialist`, `wire-specialist`; add `?vertical=`); read on every decision.
 - `POST /api/exchange/one` — user token + generalist actor -> `act={generalist}` (RFC 8693 exchange #1).
 - `POST /api/exchange/two` — generalist token + specialist actor -> `act={specialist, act:{generalist}}` (exchange #2, the nested chain).
 - `POST /api/tool` — the gated specialist call; 200 = permit, 403 = deny (`unregistered_specialist`, `chain_not_nested`), 401 = `missing_bearer` (the decision, reason and W3C-traceparent hops are the answer).

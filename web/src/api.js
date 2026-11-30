@@ -1,5 +1,8 @@
 import { workspaceFetch } from "./workspace";
 
+// The pack (vertical) the page is showing: the specialists, the tool, the scope and the registry follow it on the server.
+const withVertical = (url, vertical) => (vertical ? `${url}?vertical=${encodeURIComponent(vertical)}` : url);
+
 export async function getJson(url) {
   const r = await workspaceFetch(url, { method: "GET" });
   if (!r.ok) throw new Error(`HTTP ${r.status}`);
@@ -15,36 +18,36 @@ export async function setMode(source) {
 }
 
 // GET /api/a2a/agent-card: the Agent Card (UC2.7 protocol beat).
-export const getAgentCard = () => getJson("/api/a2a/agent-card");
+export const getAgentCard = (vertical) => getJson(withVertical("/api/a2a/agent-card", vertical));
 
 // RFC 8693 exchange #1: the user consents; the generalist acts for them.
-export async function exchangeOne(payload) {
-  const r = await workspaceFetch("/api/exchange/one", { method: "POST", body: JSON.stringify(payload) });
+export async function exchangeOne(payload, vertical) {
+  const r = await workspaceFetch(withVertical("/api/exchange/one", vertical), { method: "POST", body: JSON.stringify(payload) });
   let body = {};
   try { body = await r.json(); } catch { /* not JSON */ }
   return { ok: r.ok, status: r.status, body };
 }
 
 // RFC 8693 exchange #2: the specialist acts via the generalist (nested act, scope narrowed).
-export async function exchangeTwo(payload) {
-  const r = await workspaceFetch("/api/exchange/two", { method: "POST", body: JSON.stringify(payload) });
+export async function exchangeTwo(payload, vertical) {
+  const r = await workspaceFetch(withVertical("/api/exchange/two", vertical), { method: "POST", body: JSON.stringify(payload) });
   let body = {};
   try { body = await r.json(); } catch { /* not JSON */ }
   return { ok: r.ok, status: r.status, body };
 }
 
 // POST /api/tool: the gated specialist call. 401 (protocol) and 403 (policy) are DATA here.
-export async function runTool(payload) {
-  const r = await workspaceFetch("/api/tool", { method: "POST", body: JSON.stringify(payload) });
+export async function runTool(payload, vertical) {
+  const r = await workspaceFetch(withVertical("/api/tool", vertical), { method: "POST", body: JSON.stringify(payload) });
   let body = {};
   try { body = await r.json(); } catch { /* not JSON */ }
   return { ok: r.ok, status: r.status, body };
 }
 
 // The live Agent Card registry (UC2.6).
-export const getRegistry = () => getJson("/api/registry");
-export async function setRegistration(payload) {
-  const r = await workspaceFetch("/api/registry/set", { method: "POST", body: JSON.stringify(payload) });
+export const getRegistry = (vertical) => getJson(withVertical("/api/registry", vertical));
+export async function setRegistration(payload, vertical) {
+  const r = await workspaceFetch(withVertical("/api/registry/set", vertical), { method: "POST", body: JSON.stringify(payload) });
   let body = {};
   try { body = await r.json(); } catch { /* not JSON */ }
   return { ok: r.ok, status: r.status, body };
