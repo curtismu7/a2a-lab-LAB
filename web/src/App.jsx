@@ -107,6 +107,7 @@ export default function App() {
           fontSize={{ value: fontStep, onChange: setFontStep }}
           present={{ active: presenter, onToggle: () => setPresenter((v) => !v) }}
           talkTrack={{ active: talkOpen, onToggle: () => setTalkOpen((v) => !v) }}
+          shelf
           help={{ onClick: () => setHelpOpen(true), title: "What this lab is, and what is simulated" }}
           onReset={reset}
           extra={<><VerifyMark id="a2a-lab" /><ReturnLink app="a2a-lab" variant="header" /></>}
