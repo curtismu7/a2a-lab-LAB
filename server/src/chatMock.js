@@ -6,6 +6,7 @@
 // Real chat turn here: the chat is mock in every mode, and the reply says what ran.
 import { A2AInputError, agentCard, evaluateA2a, exchangeOne, exchangeTwo, actChainDepth } from './a2a.js';
 import { AGENT_LIMITS } from './chatAgent.js';
+import { tokenKey } from './runObs.js';
 
 const CHAT_LIMITS = AGENT_LIMITS; // the shared kit's one limits table (vendored, rule 31)
 
@@ -14,14 +15,15 @@ const HELP = [
   'Say: "Hand my rebooking to the specialist" (UC2 permit), "Send it to the rogue specialist" (UC2.6 unregistered deny), "Have the specialist change my seat too" (scope narrowed away), "Show me the specialist card" (UC2.7 discovery), "what if there is no bearer token?" (the real 401), or "let the generalist call it itself" (not a handoff).',
 ].join(' ');
 
-// One alias class per scenario family, in the visitor's words. First match wins.
+// One alias class per scenario family, in the visitor's words. First match wins, so the specific
+// families sit before the broad handoff class; the handoff-verb outrank lives in interpret().
 const ALIASES = [
   { kind: 'scope', re: /change my seat|seat too|unrelated scope|scope it (was )?not granted|expand (the )?scope|more scope|broader scope/i },
-  { kind: 'card', re: /specialist card|agent card|\bcard\b|discovery|well[- ]?known/i },
+  { kind: 'card', re: /specialist card|agent card|discovery|well[- ]?known|\bcard\b/i },
   { kind: 'no-bearer', re: /no bearer|without (a )?bearer|missing (bearer|token)|\b401\b/i },
   { kind: 'plain-act', re: /generalist (call|do) it (itself|alone)|no handoff|plain act|by itself|without (a )?specialist/i },
   { kind: 'handoff-rogue', re: /rogue|unregistered|not registered|unknown specialist|revoked/i },
-  { kind: 'handoff', re: /hand(hers|off| my| it| over)?|specialist|rebook|delegate|transfer to|exchange/i },
+  { kind: 'handoff', re: /\bhand\b|handoff|hand off|specialist|rebook|delegate|transfer to|exchange/i },
 ];
 
 // Which seeded specialist the handoff names; the itinerary/rebooking pair is the airlines pack's
@@ -32,6 +34,9 @@ export function interpret(message) {
   const m = String(message ?? '');
   const hit = ALIASES.find((a) => a.re.test(m));
   if (!hit) return { kind: 'help' };
+  // A handoff verb outranks the card read: "hand my card to the specialist" is a handoff of the
+  // card, not a discovery ask. Bare card phrasings ("show me the specialist card") name no verb.
+  if (hit.kind === 'card' && /\bhands?\b|handoff|hand off|delegate|transfer/i.test(m)) return { kind: 'handoff', specialist: null };
   if (hit.kind === 'handoff-rogue') return { kind: 'handoff', specialist: 'rogue-specialist' };
   if (hit.kind === 'handoff') return { kind: 'handoff', specialist: null }; // resolved against the cast by the turn
   return { kind: hit.kind };
@@ -81,12 +86,17 @@ export function mockTurn({ message }, deps = {}) {
 
   try {
     // Not a handoff: exchange #1 only — a plain act={agent} token (UC2's refusal lesson).
+    // The chat emits the same exchange events the /api/exchange routes emit, so a chat-only
+    // workspace forms runs the run-observability panel renders (rule 27: a mock row must come
+    // from an event the mock computed — these are).
     const t1 = exchangeOne({ userSub: 'demoUser', generalistClientId: 'generalist-agent', scope: plan.kind === 'scope' ? 'a2a:unrelated_scope' : cast.castScope });
+    record(ws, { tool: 'exchange-1', decision: 'MINTED', reason: `act={${t1.act.sub}} for ${t1.sub}`, token: null });
+    observe(ws, { kind: 'exchange-1', layer: 'agent', outcome: 'allowed', actor: t1.act.sub, sub: t1.sub, code: null, tokenKey: tokenKey(t1), message: `RFC 8693 exchange #1 minted a token for ${t1.sub} with act={${t1.act.sub}} (by chat)`, detail: { sub: t1.sub, act: t1.act, aud: t1.aud, scope: t1.scope } });
     if (plan.kind === 'plain-act') {
       const verdict = evaluateA2a({ token: t1, registeredSpecialists: registry.all(), requiredScope: cast.castScope });
       const trace = newTrace(undefined);
       record(ws, { tool: cast.castTool, decision: verdict.decision, reason: verdict.reason, token: t1, blocked: verdict.code });
-      observe(ws, { kind: 'tool', layer: 'gateway', outcome: 'refused', actor: t1.act.sub, sub: t1.sub, code: verdict.code, traceId: trace.traceId, tokenKey: undefined, message: `${verdict.decision} ${verdict.code}: ${verdict.reason}` });
+      observe(ws, { kind: 'tool', layer: 'gateway', outcome: 'refused', actor: t1.act.sub, sub: t1.sub, code: verdict.code, traceId: trace.traceId, message: `${verdict.decision} ${verdict.code}: ${verdict.reason}` });
       const hops = buildHops({ trace, cast, stage: 'policy-deny', code: verdict.code, reason: verdict.reason, tool: cast.castTool, token: t1, registry: registry.all() });
       return {
         reply: `${verdict.decision}: ${verdict.reason}`,
@@ -98,10 +108,12 @@ export function mockTurn({ message }, deps = {}) {
     // that exchange #2 narrows away). The specialist is whatever the visitor named.
     const specialist = plan.specialist ?? specialistFor(trimmed, cast);
     const t2 = exchangeTwo({ generalistToken: t1, specialistClientId: specialist, scope: plan.kind === 'scope' ? 'a2a:unrelated_scope' : cast.castScope });
+    record(ws, { tool: 'exchange-2', decision: 'MINTED', reason: `nested act {${t2.act.sub} -> ${t2.act.act.sub}} for ${t2.sub}, scope [ ${t2.scope} ]`, token: null });
+    observe(ws, { kind: 'exchange-2', layer: 'agent', outcome: 'allowed', actor: t2.act.sub, sub: t2.sub, code: null, tokenKey: tokenKey(t2), parentKey: tokenKey(t1), message: `RFC 8693 exchange #2 minted the nested chain act={${t2.act.sub} -> ${t2.act.act.sub}} for ${t2.sub}; scope narrowed to [ ${t2.scope} ] (by chat)`, detail: { sub: t2.sub, act: t2.act, aud: t2.aud, scope: t2.scope } });
     const verdict = evaluateA2a({ token: t2, registeredSpecialists: registry.all(), requiredScope: cast.castScope });
     const trace = newTrace(undefined);
     record(ws, { tool: cast.castTool, decision: verdict.decision, reason: verdict.reason, token: t2, blocked: verdict.code });
-    observe(ws, { kind: 'tool', layer: 'gateway', outcome: verdict.decision === 'PERMIT' ? 'allowed' : 'refused', actor: specialist, sub: t2.sub, code: verdict.code, traceId: trace.traceId, message: `${verdict.decision}${verdict.code ? ` ${verdict.code}` : ''}: ${verdict.reason}` });
+    observe(ws, { kind: 'tool', layer: 'gateway', outcome: verdict.decision === 'PERMIT' ? 'allowed' : 'refused', actor: specialist, sub: t2.sub, code: verdict.code, traceId: trace.traceId, tokenKey: tokenKey(t2), message: `${verdict.decision}${verdict.code ? ` ${verdict.code}` : ''}: ${verdict.reason}` });
     const hops = buildHops({ trace, cast, stage: verdict.decision === 'PERMIT' ? 'policy-permit' : 'policy-deny', code: verdict.code, reason: verdict.reason, tool: cast.castTool, token: t2, registry: registry.all() });
     const named = specialist === cast.castSpecialist2 ? ` (${cast.castSpecialist2})` : '';
     const reply = verdict.decision === 'PERMIT'

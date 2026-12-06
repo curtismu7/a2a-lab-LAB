@@ -119,6 +119,20 @@ test('the chat makes no outbound request: netguard attempts stay at zero across 
   g.restore();
 });
 
+test('a chat-only workspace forms a run the run-observability panel renders (no button run needed)', async () => {
+  await withServer(async (url) => {
+    await post(url, { message: 'Hand my rebooking to the specialist' }, 'chat-only');
+    const r = await fetch(`${url}/api/run-observability`, { headers: { 'x-workspace': 'chat-only' } });
+    assert.equal(r.status, 200, 'the chat\'s exchanges + gated call form a run; not "no run yet"');
+    const j = await r.json();
+    assert.ok(j.record, 'a record exists');
+    assert.ok(JSON.stringify(j.record).includes('rebooking-specialist'), 'the chat\'s specialist appears in the record');
+    // The stdout line and the event both exist: every row is one of the mock's own computed events.
+    const runs = await (await fetch(`${url}/api/runs`, { headers: { 'x-workspace': 'chat-only' } })).json();
+    assert.ok(runs.runs.some((x) => x.tool === 'exchange-1') && runs.runs.some((x) => x.tool === 'exchange-2'));
+  });
+});
+
 test('real mode is reserved: the chat never calls a model in this lab and says so, and meta never carries a key', async () => {
   await withServer(async (url) => {
     // The lab's Real is reserved (config.js): no A2ALAB_REAL_* means the mode is mock no matter what

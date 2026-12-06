@@ -58,3 +58,8 @@ test('the interpreter never throws on hostile or weird input', () => {
     assert.doesNotThrow(() => interpret(m));
   }
 });
+
+test('a handoff phrase containing the word "card" stays a handoff, not a card read', () => {
+  assert.equal(interpret('Hand my card to the specialist').kind, 'handoff');
+  assert.equal(interpret('Show me the specialist card').kind, 'card');
+});
