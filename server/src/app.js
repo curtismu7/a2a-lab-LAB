@@ -17,6 +17,7 @@ import { A2A_AUDIENCE, A2AInputError, LIMITS, agentCard, actChainDepth, createRe
 import { buildHops, newTrace } from './trace.js';
 import { addEvent, buildRunRecord, decisionLine, runIdFor, tokenKey } from './runObs.js';
 import { mountShelfRoute } from './shelfLink.js';
+import { mountChat } from './chatRoutes.js';
 import { createWorkspaces, workspaceFrom } from './workspaces.js';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -203,6 +204,19 @@ export function createApp({
     workspaces.resetWorkspace(ws);
     res.json({ reset: 'ok', workspace: ws });
   }));
+  // The chat mounts inside the api router, before its 404: same Host/origin guards, body limit and
+  // workspace middleware as every page route. Mock only (Real is reserved): the interpreter runs
+  // the same exchanges and gate the scenario buttons run, against the same workspace registry.
+  mountChat(api, {
+    getMode: modeFrom,
+    castFor,
+    registryFor,
+    workspaces,
+    observe,
+    buildHops,
+    newTrace,
+    withWorkspace,
+  });
   // Shelf button: the launcher URL from env SHELF_URL. Registered BEFORE the 404 catch-all and outside any web-build check.
   mountShelfRoute(api);
   api.use((_req, res) => res.status(404).json({ error: 'not_found' }));

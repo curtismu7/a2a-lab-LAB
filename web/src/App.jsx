@@ -7,10 +7,12 @@ import HelpDialog from "./help-dialog/HelpDialog";
 import { HELP_SECTIONS } from "./helpContent";
 import TopMenu, { applyFontSize } from "./top-menu/TopMenu.jsx";
 import "./top-menu/top-menu.css";
+import ChatPanel from "./chat-agent/ChatPanel";
+import "./chat-agent/chat-agent.css";
 import ReturnLink from "./return-link/ReturnLink.jsx";
 import { readReturnContext } from "./return-link/returnTargets.js";
 import { scenarioFor, verticalFor } from "./handoffMap";
-import { getJson, resetWorkspace, setMode } from "./api";
+import { getJson, resetWorkspace, setMode, sendChat } from "./api";
 import VerifyMark from "./components/VerifyMark.jsx";
 import ModeModal from "./mode-modal/ModeModal.jsx";
 
@@ -34,6 +36,31 @@ const hashParts = () => {
   const m = /^scenario-([a-z0-9-]{1,40})$/.exec(h);
   if (m) return { tab: "gate", scenario: m[1] };
   return { tab: TABS.some((t) => t.id === h) ? h : "gate", scenario: null };
+};
+
+// The chat panel's session, shared by the chat-agent kit (rule 31). Starters in the visitor's words;
+// the note says what Mock does here (this lab's Real is reserved, so there is no real line).
+const CHAT_STARTERS = [
+  "Hand my rebooking to the specialist",
+  "Send it to the rogue specialist",
+  "Have the specialist change my seat too",
+  "Show me the specialist card",
+  "What if there is no bearer token?",
+];
+const CHAT_NOTE = {
+  mock: "SIMULATED agent. No model is called: it reads your message, runs the same two RFC 8693 exchanges and the same gateway policy the scenario buttons run, then reports what the gateway decided.",
+  real: "SIMULATED agent. Real is reserved in this lab (no live data path), so the chat runs the same mock flow whatever the toggle says.",
+};
+// The kit's onSend spreads its return into the agent message: adapt the API's { ok, status, body }
+// to { text, run, error } — an error status renders as a chat error line, never a thrown promise.
+// The lab's run { decision, tool, … } maps onto the kit's chip { ok, headline, detail }.
+const chatSend = async (message) => {
+  const { ok, body } = await sendChat({ message });
+  if (!ok) return { error: true, text: body.message || body.error || `The chat failed (HTTP ${body.status ?? ""}).`.replace("  ", " ") };
+  const run = body.run
+    ? { ...body.run, ok: body.run.decision === "PERMIT" || body.run.decision === "READ", headline: body.run.decision, detail: body.run.tool ?? body.run.code ?? null }
+    : null;
+  return { text: body.reply, run, steps: body.steps ?? null };
 };
 
 export default function App() {
@@ -139,6 +166,8 @@ export default function App() {
                   {story.talkTrack.filter((t) => (tab === "gate" ? ["say-first", "two-things", "chain", "least-privilege", "who-acting", "unverified"] : ["say-first"]).includes(t.id)).map((t) => <p key={t.id}><strong>{t.title}.</strong> {t.say}</p>)}
                 </aside>
               )}
+              {/* Rule 31: the chat is the lab's front door — the first thing in main, on every tab's page. */}
+              <ChatPanel mode="mock" starters={CHAT_STARTERS} note={CHAT_NOTE} onSend={chatSend} />
               {tab === "gate" && <PolicyGate key={story.vertical} story={story} resetSignal={resetSignal} requestedId={requested} onSelect={pickScenario} mode={info ? info.mode : "mock"} onRun={setLastRun} />}
               {tab === "diagram" && <DiagramTab vertical={vertical} resetSignal={resetSignal} run={lastRun} />}
               {tab === "talk" && <TalkTrack talk={story.talkTrack} />}

@@ -55,6 +55,15 @@ export async function setRegistration(payload, vertical) {
 
 export const resetWorkspace = () => workspaceFetch("/api/reset", { method: "POST", body: "{}" }).then((r) => r.ok);
 
+// POST /api/chat (rule 31): the lab's conversational front door. 400 is DATA here, not an error —
+// the caller renders it as a chat error line.
+export async function sendChat(payload) {
+  const r = await workspaceFetch("/api/chat", { method: "POST", body: JSON.stringify(payload) });
+  let body = {};
+  try { body = await r.json(); } catch { /* not JSON */ }
+  return { ok: r.ok, status: r.status, body };
+}
+
 // Rule 27: what each layer logged for this workspace's current run. The body is { record } or { record: null, message }, or
 // { error, message } (Rule 23), which the panel shows as it is.
 export async function getRunObservability() {
