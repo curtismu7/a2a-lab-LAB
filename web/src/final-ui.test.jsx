@@ -7,13 +7,14 @@ import { cleanup, fireEvent, render, screen, within } from "@testing-library/rea
 
 vi.mock("./api", () => ({
   getJson: vi.fn(async (url) => (url.startsWith("/api/info") ? { mode: "mock", realAvailable: false, hosted: false }
-    : { title: "t", intro: "i", verticals: ["airlines", "retail"], scenarios: [], talkTrack: [] })),
+    : { title: `A2A at ${AIRLINE.name}`, intro: "i", verticals: ["airlines", "retail"], scenarios: [], talkTrack: [] })),
   resetWorkspace: vi.fn(async () => true), setMode: vi.fn(),
 }));
 vi.mock("./components/PolicyGate", () => ({ default: () => null }));
 vi.mock("./components/DiagramTab", () => ({ default: () => null }));
 import App, { TABS } from "./App";
 import { getJson } from "./api";
+import { AIRLINE } from "../../server/src/brand/airlineBrand.js";
 
 const src = path.join(process.cwd(), "src");
 const read = (f) => fs.readFileSync(path.join(src, f), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
@@ -22,6 +23,11 @@ beforeEach(() => { localStorage.clear(); sessionStorage.clear(); window.history.
 afterEach(() => { cleanup(); vi.clearAllMocks(); });
 
 describe("header", () => {
+  it("renders the default airline in the page title", async () => {
+    render(<App />);
+    expect(await screen.findByTestId("story-title")).toHaveTextContent(`A2A at ${AIRLINE.name}`);
+  });
+
   it("has the Mock | Real switch, with Real locked when it is not configured", async () => {
     render(<App />);
     expect(await screen.findByTestId("mode-seg")).toBeInTheDocument();
