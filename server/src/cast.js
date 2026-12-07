@@ -2,6 +2,7 @@
 // Tokens are {{castBrand}}, {{castAgentId}}, {{castClientId}}, {{castHost}}. A test fails on any token the cast does not define.
 import fs from 'node:fs';
 import { scanHosts } from './safety.js';
+import { AIRLINE } from './brand/airlineBrand.js';
 
 const TOKEN = /\{\{(\w+)\}\}/g;
 const MAX_CAST = 40;
@@ -19,7 +20,7 @@ const BANKING_CARD = {
 };
 export const VERTICALS = {
   airlines: {
-    castBrand: 'AirGuard Airlines', castAgentId: 'passenger-chat-agent', castClientId: 'passenger-chat-agent', castHost: 'airguard',
+    castBrand: AIRLINE.name, castAgentId: 'passenger-chat-agent', castClientId: 'passenger-chat-agent', castHost: AIRLINE.host,
     castHandoff: 'a passenger asks the assistant about a delayed flight, and the generalist hands the itinerary lookup to a specialist',
     castSpecialist1: 'itinerary-specialist', castSpecialist2: 'rebooking-specialist', castTool: 'get_itinerary_summary', castScope: 'a2a:get_itinerary_summary', castSkill1Id: 'itinerary', castSkill2Id: 'rebooking',
     castCardName: 'Generalist Travel Agent', castCardDesc: 'Routes passenger tasks to registered specialist sub-agents.',

@@ -12,7 +12,7 @@ The Linux Foundation agent protocol (Agent Card, JSON-RPC, 401 without the beare
 
 ## The nested act chain
 
-Exchange #1: user consents, generalist acts. Exchange #2: specialist acts via the generalist — act={specialist, act:{generalist}}. Depth 2, still acting for the same user. At AirGuard Airlines, a passenger asks the assistant about a delayed flight, and the generalist hands the itinerary lookup to a specialist.
+Exchange #1: user consents, generalist acts. Exchange #2: specialist acts via the generalist — act={specialist, act:{generalist}}. Depth 2, still acting for the same user. At PingAir Airlines, a passenger asks the assistant about a delayed flight, and the generalist hands the itinerary lookup to a specialist.
 
 ## Least privilege per hop
 

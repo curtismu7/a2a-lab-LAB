@@ -1,8 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import { DEFAULT_CAST, DEFAULT_VERTICAL, VERTICALS, cardFrom, fill, fillDeep, loadCast, unfilled, verticalFrom } from '../src/cast.js';
 import { rawStory, buildStory } from '../src/story.js';
-import { rawDiagram } from '../src/diagramData.js';
+import { rawDiagram, buildDiagram } from '../src/diagramData.js';
+import { AIRLINE, RETIRED_AIRLINE_NAMES, findRetiredNames } from '../src/brand/airlineBrand.js';
 import { SCENARIOS } from '../src/policyData.js';
 import { agentCard, actChainDepth, createRegistry, evaluateA2a, exchangeOne, exchangeTwo, A2AInputError, A2A_AUDIENCE } from '../src/a2a.js';
 import { scanHosts } from '../src/safety.js';
@@ -139,18 +143,25 @@ test('createRegistry: seed, flip, bounded names', () => {
   assert.ok([...reg.all()].every((n) => n.length <= 64));
 });
 
-// AirGuard Airlines (airlines) is the default story; the three older packs stay.
+// The airlines pack is the default story; the three older packs stay.
 const OTHER_BRANDS = ['northwind', 'fabrikam', 'contoso', 'harbor', 'vellum', 'meridian', 'skyline', 'orders-agent', 'claims-agent', 'payments-agent', 'banking', 'bank ', 'retail', 'shopper'];
 
-test('the default vertical is airlines (AirGuard Airlines); an unknown id falls back to it and a saved finance or retail choice still works', () => {
+test('the default vertical is airlines; an unknown id falls back to it and a saved finance or retail choice still works', () => {
   assert.equal(DEFAULT_VERTICAL, 'airlines');
-  assert.equal(DEFAULT_CAST.castBrand, 'AirGuard Airlines');
-  assert.equal(DEFAULT_CAST.castHost, 'airguard');
-  assert.equal(loadCast(undefined).castBrand, 'AirGuard Airlines');
+  assert.equal(DEFAULT_CAST.castBrand, AIRLINE.name);
+  assert.equal(DEFAULT_CAST.castHost, AIRLINE.host);
+  assert.equal(loadCast(undefined).castBrand, AIRLINE.name);
   for (const bad of [undefined, '', 'nope', '__proto__', 'constructor', 'airline']) assert.equal(verticalFrom(bad), 'airlines', String(bad));
   assert.equal(loadCast(undefined, 'finance').castBrand, 'Fabrikam Bank');
   assert.equal(loadCast(undefined, 'retail').castBrand, 'Northwind Retail');
   assert.equal(loadCast(undefined, 'health').castBrand, 'Contoso Health');
+});
+
+test("a colleague's own old-brand override still wins", () => {
+  const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'a2a-cast-')), 'customer.config.json');
+  const brand = RETIRED_AIRLINE_NAMES.find((name) => name === 'AirGuard Airlines');
+  fs.writeFileSync(file, JSON.stringify({ cast: { brand } }));
+  assert.equal(loadCast(file).castBrand, brand);
 });
 
 test('every pack defines every Agent Card word and the story example, and a tool the airlines pack does not define fails the undefined-token check', () => {
@@ -166,8 +177,10 @@ test('the airline run names no other brand: story, Agent Card, diagram and every
   const cast = VERTICALS.airlines;
   const tok = { sub: 'demoUser', act: { sub: 'itinerary-specialist', act: { sub: 'generalist-agent' } }, aud: 'a2a-gateway', scope: 'a2a:get_itinerary_summary' };
   const hops = ['protocol', 'policy-deny', 'policy-permit'].map((stage) => buildHops({ trace: newTrace(), cast, stage, code: 'x', reason: 'r', tool: 'get_itinerary_summary', token: stage === 'protocol' ? null : tok, registry: ['itinerary-specialist'] }));
-  const text = JSON.stringify([buildStory(cast), agentCard({ host: `a2a.${cast.castHost}.example`, card: cardFrom(cast) }), rawDiagram(), hops]).toLowerCase();
-  assert.ok(text.includes('airguard airlines') && text.includes('a2a.airguard.example'));
+  const rendered = [buildStory(cast), agentCard({ host: `a2a.${cast.castHost}.example`, card: cardFrom(cast) }), buildDiagram(cast), hops];
+  const text = JSON.stringify(rendered).toLowerCase();
+  assert.ok(text.includes(AIRLINE.name.toLowerCase()) && text.includes(`a2a.${AIRLINE.host}.example`));
   for (const w of OTHER_BRANDS) assert.ok(!text.includes(w), w);
+  assert.deepEqual(findRetiredNames(JSON.stringify(rendered)), []);
   assert.ok(!/\{\{/.test(text));
 });

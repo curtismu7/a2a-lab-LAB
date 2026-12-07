@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { rawHttp, withServer } from './helpers.js';
+import { AIRLINE, findRetiredNames } from '../src/brand/airlineBrand.js';
 
 test('GET /api/health answers demo-health/1, ready and offline', async () => {
   await withServer(async (url) => {
@@ -73,15 +74,15 @@ test('GET /api/scenarios: filled story, verticals switch the cast, config read p
     assert.equal(j.scenarios.length, 5);
     assert.ok(!/\{\{/.test(JSON.stringify(j)), 'no unfilled token');
     assert.ok(j.tools.length >= 1);
-    assert.match(j.title, /AirGuard Airlines/, 'the default story is AirGuard Airlines');
-    assert.match(j.rule.appliesTo, /airguard/);
+    assert.match(j.title, new RegExp(AIRLINE.name), 'the default story comes from the shared brand');
+    assert.match(j.rule.appliesTo, new RegExp(AIRLINE.host));
     assert.deepEqual(j.verticals, ['airlines', 'retail', 'health', 'finance']);
     j = await (await fetch(`${url}/api/scenarios?vertical=finance`)).json();
     assert.match(j.rule.appliesTo, /fabrikam/);
     j = await (await fetch(`${url}/api/scenarios?vertical=retail`)).json();
     assert.match(j.rule.appliesTo, /northwind/, 'a saved retail choice keeps working');
     j = await (await fetch(`${url}/api/scenarios?vertical=__proto__`)).json();
-    assert.match(j.rule.appliesTo, /airguard/, 'unknown vertical keeps the default (airlines)');
+    assert.match(j.rule.appliesTo, new RegExp(AIRLINE.host), 'unknown vertical keeps the default (airlines)');
     fs.writeFileSync(file, JSON.stringify({ cast: { host: 'customhost' } }));
     j = await (await fetch(`${url}/api/scenarios`)).json();
     assert.match(j.rule.appliesTo, /customhost/);
@@ -92,7 +93,7 @@ test('UC2.7 protocol: the Agent Card is served; no bearer is a real 401 with WWW
   await withServer(async (url) => {
     const card = await (await fetch(`${url}/a2a/agent-card`)).json();
     assert.equal(card.name, 'Generalist Travel Agent');
-    assert.match(card.url, /a2a\.airguard\.example/);
+    assert.equal(card.url, `https://a2a.${AIRLINE.host}.example/a2a`);
     assert.ok(card.skills.length >= 1);
     // both mounts serve the same card
     const card2 = await (await fetch(`${url}/api/a2a/agent-card`)).json();
@@ -224,7 +225,7 @@ test('GET /api/shelf is reachable without a web build and reads SHELF_URL; POST 
   }
 });
 
-test('a fresh default run is AirGuard Airlines from the story to the last hop, with no other brand', async () => {
+test('a fresh default run is the airline from the story to the last hop, with no other brand', async () => {
   await withServer(async (url) => {
     const post = async (p, body, ws) => (await fetch(`${url}${p}`, { method: 'POST', headers: { 'content-type': 'application/json', origin: url, 'x-workspace': ws }, body: JSON.stringify(body) })).json();
     const story = await (await fetch(`${url}/api/scenarios`)).json();
@@ -235,8 +236,10 @@ test('a fresh default run is AirGuard Airlines from the story to the last hop, w
     const run = await post('/api/tool', { token: t2.token, tool: 'get_itinerary_summary' }, 'brand1');
     assert.equal(run.decision, 'PERMIT');
     // the vertical picker's own list legitimately names the other packs, so it is left out of the sweep
-    const text = JSON.stringify([{ ...story, verticals: undefined }, card, diagram, run]).toLowerCase();
-    assert.ok(text.includes('airguard airlines') && text.includes('a2a.airguard.example'));
+    const rendered = [{ ...story, verticals: undefined }, card, diagram, run];
+    const text = JSON.stringify(rendered).toLowerCase();
+    assert.ok(text.includes(AIRLINE.name.toLowerCase()) && text.includes(`a2a.${AIRLINE.host}.example`));
     for (const w of ['northwind', 'fabrikam', 'contoso', 'harbor', 'vellum', 'meridian', 'skyline', 'orders-agent', 'banking', 'retail']) assert.ok(!text.includes(w), w);
+    assert.deepEqual(findRetiredNames(JSON.stringify(rendered)), []);
   });
 });
