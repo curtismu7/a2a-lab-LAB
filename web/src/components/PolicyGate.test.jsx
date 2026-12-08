@@ -94,16 +94,18 @@ describe("PolicyGate", () => {
   });
 
   it("protocol probe expects a 401 first, then runs the handoff", async () => {
-    runTool.mockResolvedValueOnce({ ok: false, status: 401, body: { decision: "DENY", stage: "protocol", code: "missing_bearer", reason: "No bearer token: the A2A gateway answers 401 before anything else.", hops: [{ n: 1, label: "a", request: "r", response: "s" }, { n: 2, label: "b", request: "r", response: "s" }], traceId: "t" } });
+    runTool.mockResolvedValueOnce({ ok: false, status: 401, body: { decision: "DENY", stage: "protocol", code: "missing_bearer", reason: "No bearer token: the A2A gateway answers 401 before anything else.", hops: [{ n: 1, label: "a", request: "r", response: "s" }, { n: 2, label: "b", request: "r", response: "HTTP/1.1 401\ncode: missing_bearer" }], traceId: "t" } });
     const t1 = { sub: "u", act: { sub: "g" }, scope: "s" };
     const t2 = { sub: "u", act: { sub: "s", act: { sub: "g" } }, scope: "s" };
     exchangeOne.mockResolvedValue({ ok: true, body: { token: t1 } });
     exchangeTwo.mockResolvedValue({ ok: true, body: { token: t2 } });
-    runTool.mockResolvedValueOnce({ ok: true, status: 200, body: { decision: "PERMIT", stage: "policy", user: "u", act: t2.act, chainDepth: 2, hops: [], traceId: "t" } });
-    render(<PolicyGate story={STORY} resetSignal={0} requestedId="a2a-protocol" onSelect={() => {}} />);
+    runTool.mockResolvedValueOnce({ ok: true, status: 200, body: { decision: "PERMIT", stage: "policy", user: "u", act: t2.act, chainDepth: 2, hops: [{ n: 1, label: "c", request: "r", response: "s" }], traceId: "t" } });
+    const onRun = vi.fn();
+    render(<PolicyGate story={STORY} resetSignal={0} requestedId="a2a-protocol" onSelect={() => {}} onRun={onRun} />);
     await waitFor(() => expect(screen.getByTestId("verdict").textContent).toContain("PERMITTED"));
     expect(runTool).toHaveBeenNthCalledWith(1, { tool: "get_itinerary_summary" }, "airlines");
-    // the 401 hop data is rendered in the hops panel of the final permit run is separate; assert the call order instead
+    expect(screen.getByTestId("hops").querySelectorAll("summary")).toHaveLength(3);
+    expect(onRun).toHaveBeenLastCalledWith(expect.objectContaining({ decision: "PERMIT", hops: [expect.objectContaining({ n: 1, label: "a" }), expect.objectContaining({ n: 2, label: "b" }), expect.objectContaining({ n: 3, label: "c" })] }));
     expect(exchangeOne).toHaveBeenCalled();
   });
 
