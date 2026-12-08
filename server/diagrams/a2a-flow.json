@@ -2,112 +2,155 @@
   "schema": "diagram-studio/1",
   "id": "a2a-flow",
   "title": "A2A: generalist to specialist, the nested act chain",
-  "lede": "Two RFC 8693 exchanges build act={specialist, act:{generalist}}; the gateway routes the specialist call only when the SPECIALIST is registered \u2014 authorization keys on WHO is acting. Mock only.",
+  "lede": "Two RFC 8693 exchanges build act={specialist, act:{generalist}}; the gateway routes the specialist call only when the SPECIALIST is registered — authorization keys on WHO is acting. Mock only.",
   "groups": {
     "actor": {
-      "label": "Actors",
+      "label": "Agents",
       "color": "dark"
     },
     "policy": {
-      "label": "Policy (mock)",
-      "color": "red"
+      "label": "A2A gateway",
+      "color": "grey"
     },
     "human": {
       "label": "The human",
       "color": "blue"
     },
     "resource": {
-      "label": "Resources",
-      "color": "grey"
+      "label": "Identity and resources",
+      "color": "blue"
     }
   },
   "nodes": [
     {
       "id": "user",
-      "label": "User (consents once)",
+      "label": "User",
+      "sub": ["Signed-in user"],
       "group": "human",
       "x": 0,
-      "y": 80
+      "y": 0
     },
     {
-      "id": "idp",
-      "label": "Exchange #1: act={generalist}",
-      "group": "policy",
-      "x": 300,
-      "y": 80
+      "id": "portal",
+      "label": "Portal",
+      "sub": ["This app"],
+      "group": "resource",
+      "x": 190,
+      "y": 0
     },
     {
       "id": "generalist",
-      "label": "Generalist agent",
+      "label": "Main Agent",
+      "sub": ["Generalist"],
       "group": "actor",
-      "x": 0,
-      "y": 240
-    },
-    {
-      "id": "idp2",
-      "label": "Exchange #2: act={specialist, act:{generalist}}",
-      "group": "policy",
-      "x": 300,
-      "y": 240
-    },
-    {
-      "id": "specialist",
-      "label": "Specialist agent",
-      "group": "actor",
-      "x": 600,
-      "y": 240
+      "x": 390,
+      "y": 0
     },
     {
       "id": "gateway",
-      "label": "A2A gateway: chain + registry",
+      "label": "A2A Gateway",
+      "sub": ["A2A traffic"],
       "group": "policy",
-      "x": 900,
-      "y": 240
+      "x": 600,
+      "y": 0
+    },
+    {
+      "id": "specialist",
+      "label": "Specialist",
+      "sub": ["Returned agent identity"],
+      "group": "actor",
+      "x": 810,
+      "y": 0
     },
     {
       "id": "tool",
-      "label": "Specialist tool dispatches",
+      "label": "Tool",
+      "sub": ["Specialist dispatch"],
       "group": "resource",
-      "x": 1200,
-      "y": 240
+      "x": 1020,
+      "y": 0
+    },
+    {
+      "id": "idp",
+      "label": "Identity provider",
+      "sub": ["Exchange #1 · act={generalist}"],
+      "group": "resource",
+      "x": 390,
+      "y": 145
+    },
+    {
+      "id": "registry",
+      "label": "Agent registry",
+      "sub": ["Agent Card authorization"],
+      "group": "resource",
+      "x": 600,
+      "y": 145
+    },
+    {
+      "id": "idp2",
+      "label": "Identity provider",
+      "sub": ["Exchange #2 · nested actor chain"],
+      "group": "resource",
+      "x": 810,
+      "y": 145
     }
   ],
   "edges": [
     {
       "source": "user",
+      "target": "portal",
+      "label": "Access"
+    },
+    {
+      "source": "portal",
+      "target": "generalist",
+      "label": "Ask"
+    },
+    {
+      "source": "generalist",
       "target": "idp",
-      "label": "consent"
+      "label": "Token exchange #1"
     },
     {
       "source": "idp",
       "target": "generalist",
-      "label": "token: sub=user, act={generalist}"
+      "label": "Delegated token"
     },
     {
       "source": "generalist",
+      "target": "gateway",
+      "label": "A2A handoff"
+    },
+    {
+      "source": "specialist",
       "target": "idp2",
-      "label": "handoff: specialist actor"
+      "label": "Token exchange #2"
     },
     {
       "source": "idp2",
       "target": "specialist",
-      "label": "nested token, scope narrowed"
+      "label": "Nested token"
     },
     {
       "source": "specialist",
       "target": "gateway",
-      "label": "message/send with the nested chain"
+      "label": "message/send"
     },
     {
       "source": "gateway",
-      "target": "tool",
-      "label": "PERMIT: registered + chain valid"
+      "target": "registry",
+      "label": "Agent Card check"
     },
     {
       "source": "gateway",
       "target": "specialist",
-      "label": "DENY: unregistered specialist",
+      "label": "Refusal",
       "dashed": true
+    },
+    {
+      "source": "gateway",
+      "target": "tool",
+      "label": "Tool dispatch"
     }
   ],
   "steps": [
@@ -115,38 +158,38 @@
       "title": "Consent, then exchange #1",
       "what": "The user consents; token exchange mints act={generalist} acting for the user.",
       "edges": [
-        0,
-        1
-      ]
-    },
-    {
-      "title": "The generalist hands off",
-      "what": "Exchange #2 mints the nested chain act={specialist, act:{generalist}} \u2014 same user, scope narrowed to the handoff's grant.",
-      "edges": [
         2,
         3
       ]
     },
     {
-      "title": "The specialist calls the gateway",
-      "what": "The full chain is visible in the token: who is acting, via whom, for whom.",
-      "edges": [
-        4
-      ]
-    },
-    {
-      "title": "The registry decides",
-      "what": "The gateway checks the SPECIALIST is registered \u2014 same user, same shape, unregistered identity is denied.",
+      "title": "The generalist hands off",
+      "what": "Exchange #2 mints the nested chain act={specialist, act:{generalist}} — same user, scope narrowed to the handoff's grant.",
       "edges": [
         5,
         6
       ]
     },
     {
-      "title": "Attributable dispatch",
-      "what": "PERMIT dispatches with the chain in the token: least privilege across agent hops.",
+      "title": "The specialist calls the gateway",
+      "what": "The specialist sends message/send with the nested chain; the registry inspects WHO is acting inside the gateway.",
       "edges": [
-        5
+        7
+      ]
+    },
+    {
+      "title": "The registry decides",
+      "what": "The gateway checks the SPECIALIST is registered — same user, same shape, unregistered identity is denied.",
+      "edges": [
+        8,
+        9
+      ]
+    },
+    {
+      "title": "Attributable dispatch",
+      "what": "PERMIT dispatches with the chain in the token: least privilege across agent hops. A refusal returns to the specialist without dispatch.",
+      "edges": [
+        10
       ]
     }
   ]

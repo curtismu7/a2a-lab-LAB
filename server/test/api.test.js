@@ -195,8 +195,12 @@ test('GET /api/diagram serves the a2a-flow diagram-studio data, uncached', async
     const r = await fetch(`${url}/api/diagram`);
     assert.equal(r.headers.get('cache-control'), 'no-store');
     const j = await r.json();
-    assert.equal(j.steps.length, 5);
-    assert.ok(j.nodes.some((n) => n.label.includes('A2A gateway')));
+    assert.equal(j.steps.length, 11);
+    assert.ok(j.nodes.some((n) => n.label === 'A2A Gateway'));
+    // Reference roles do not invent the identity of an unreturned or unregistered specialist.
+    assert.equal(j.nodes.find((n) => n.id === 'generalist').sub, 'Generalist');
+    assert.equal(j.nodes.find((n) => n.id === 'specialist').sub, 'Returned agent identity');
+    assert.equal(j.nodes.find((n) => n.id === 'registry').sub, 'Agent Card authorization');
   });
 });
 

@@ -13,6 +13,7 @@ import { scenarioFor, verticalFor } from "./handoffMap";
 import { getJson, resetWorkspace, setMode } from "./api";
 import VerifyMark from "./components/VerifyMark.jsx";
 import ModeModal from "./mode-modal/ModeModal.jsx";
+import { adaptHops } from "./consoleAdapter.js";
 
 export const TABS = [
   { id: "gate", label: "Delegation & entitlement" },
@@ -141,7 +142,7 @@ export default function App() {
                 </aside>
               )}
               {tab === "gate" && <PolicyGate key={story.vertical} story={story} resetSignal={resetSignal} requestedId={requested} onSelect={pickScenario} mode={info.mode} onRun={setLastRun} />}
-              {tab === "diagram" && <DiagramTab vertical={vertical} resetSignal={resetSignal} run={lastRun} />}
+              {tab === "diagram" && <DiagramTab vertical={vertical} resetSignal={resetSignal} run={lastRun} hops={adaptHops(lastRun?.hops, lastRun || {}, info.mode === "real" ? "real" : "mock")} />}
               {tab === "talk" && <TalkTrack talk={story.talkTrack} />}
       <TalkTrackDialog isOpen={talkOpen} onClose={() => setTalkOpen(false)} talk={story?.talkTrack || []} />
       <HelpDialog isOpen={helpOpen} onClose={() => setHelpOpen(false)} sections={HELP_SECTIONS} docsUrl="https://github.com/curtismu7/a2a-lab-LAB#readme" />

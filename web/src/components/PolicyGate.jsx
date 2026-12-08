@@ -243,12 +243,14 @@ export default function PolicyGate({ story, resetSignal, requestedId, onSelect, 
     const token = ++runToken.current;
     const drop = () => token !== runToken.current;
     setFail(null);
+    let protocolHops = [];
     const sc = story.scenarios.find((s) => s.id === sid) || story.scenarios[0];
     if (sc.protocolProbe && mode !== "real") {
       // UC2.7: show the 401 first (no bearer), then the full handoff and the permit.
       const unauth = await runTool({ tool: story.cast.castTool }, story.vertical).catch(() => ({ ok: false, status: 0, body: {} }));
       if (drop()) return;
       if (unauth.status !== 401) { setRun(null); setFail(`Expected a 401 without the bearer, got ${unauth.status}.`); return; }
+      protocolHops = unauth.body.hops || [];
       setRun(unauth.body); onRun?.(unauth.body);
     }
     if (sc.generalist == null) return;
@@ -270,11 +272,14 @@ export default function PolicyGate({ story, resetSignal, requestedId, onSelect, 
     if (!e2.ok) { const failure = { error: true, fail: e2.body.detail || e2.body.error || "Exchange #2 failed.", hops: [...(e1.body.hops || []), ...(e2.body.hops || [])].map((hop, i) => ({ ...hop, n: i + 1 })), traceId: e2.body.traceId || e1.body.traceId }; setRun(failure); onRun?.(failure); return; }
     const res = await runTool({ token: e2.body.token, tool: story.cast.castTool }, story.vertical).catch(() => ({ ok: false, status: 0, body: {} }));
     if (drop()) return;
+    // The earlier returned no-bearer refusal is this scenario's evidence too, not a new request.
+    const hops = mode === "real" ? [...(e1.body.hops || []), ...(e2.body.hops || []), ...(res.body.hops || [])] : res.body.hops || [];
+    const allHops = [...protocolHops, ...hops].map((hop, i) => ({ ...hop, n: i + 1 }));
     if (res.body.decision) {
-      const response = mode === "real" ? { ...res.body, hops: [...(e1.body.hops || []), ...(e2.body.hops || []), ...(res.body.hops || [])].map((hop, i) => ({ ...hop, n: i + 1 })) } : res.body;
+      const response = { ...res.body, ...(protocolHops.length || mode === "real" ? { hops: allHops } : {}) };
       setRun(response); onRun?.(response);
     } else {
-      const failure = { error: true, fail: `Could not evaluate (${res.body.detail || res.body.error || res.status}).`, hops: mode === "real" ? [...(e1.body.hops || []), ...(e2.body.hops || []), ...(res.body.hops || [])].map((hop, i) => ({ ...hop, n: i + 1 })) : res.body.hops || [], traceId: res.body.traceId };
+      const failure = { error: true, fail: `Could not evaluate (${res.body.detail || res.body.error || res.status}).`, hops: allHops, traceId: res.body.traceId };
       setRun(failure); onRun?.(failure);
     }
   }, [story, onRun, mode]);
