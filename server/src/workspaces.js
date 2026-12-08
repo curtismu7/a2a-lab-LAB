@@ -12,6 +12,7 @@ export function workspaceFrom(req) {
 
 export function createWorkspaces({ max = 500, ttlMs = 60 * 60 * 1000, now = Date.now, makeRegistry } = {}) {
   const map = new Map(); // id -> { runs, at, directory }
+  let serial = 0; // A recreated workspace is a different handle owner, even at the same Reset epoch.
   const sweep = () => {
     const t = now();
     // Evict by oldest TOUCH (insertion order lies: a long-lived active workspace is touched
@@ -21,7 +22,7 @@ export function createWorkspaces({ max = 500, ttlMs = 60 * 60 * 1000, now = Date
     const byAge = [...map.entries()].sort((a, b) => a[1].at - b[1].at);
     while (map.size > max) { const [id] = byAge.shift(); map.delete(id); }
   };
-  const blank = () => ({ runs: [], events: [], registry: makeRegistry ? makeRegistry() : null, at: now() });
+  const blank = () => ({ runs: [], events: [], registry: makeRegistry ? makeRegistry() : null, at: now(), serial: ++serial });
   return {
     state(id) {
       sweep();
@@ -31,6 +32,7 @@ export function createWorkspaces({ max = 500, ttlMs = 60 * 60 * 1000, now = Date
       return v;
     },
     runs(id) { sweep(); const v = map.get(id); return { workspace: id, runs: v ? v.runs : [] }; },
+    ids() { sweep(); return [...map.keys()]; },
     record(id, run) {
       const v = this.state(id);
       v.runs = [...v.runs, { ...run, at: now() }].slice(-MAX_RUNS);

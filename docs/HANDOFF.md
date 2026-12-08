@@ -21,8 +21,7 @@ Standalone mock of **AI-DEMO2 UC2 / UC2.5 / UC2.6 / UC2.7** — A2A nested-act d
 - Depth-1 (`act={agent}` only) tokens are refused: a plain delegated token is not a handoff.
 - Upstream audiences are never accepted; scope narrowed away ⇒ `scope_narrowed_away`.
 
-All mock, no tenant, no credentials, netguard blocks all egress, loopback-only ports
-**7700–7709**. Rule 19 Mock/Real toggle present; Real is RESERVED (409 without `A2ALAB_REAL_*`).
+Mock remains entirely in-process with no tenant or credentials; Real uses the documented server-side configuration and enables only the exact origin of each in-flight upstream request. Both forms bind loopback-only ports **7700–7709**. The header toggle is immediate (Real needs every `A2ALAB_REAL_*` setting). See the [Real A2A path spec](specs/2026-12-07-real-a2a-path.md) and README for the complete configuration and observability contract.
 
 ## Default story (2026-11-28)
 

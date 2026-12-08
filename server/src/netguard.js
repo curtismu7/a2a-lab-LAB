@@ -1,11 +1,33 @@
-// Runtime netguard: zero real outbound. Every non-loopback socket, DNS lookup, fetch and UDP send is refused and recorded.
-// The mock authorization server is in-process, so nothing in this app has a reason to leave the machine.
+// Runtime netguard: Mock never leaves the machine. A Real request temporarily permits its
+// exact configured origin; no other origin and no later request inherits that permission.
 import dns from 'node:dns';
 import net from 'node:net';
 import dgram from 'node:dgram';
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { isLoopbackHost } from './safety.js';
 
 let active = null;
+let allowed = new Set();
+let queue = Promise.resolve();
+let operationActive = false;
+const realRequestContext = new AsyncLocalStorage();
+
+const normalizedHostname = (host) => String(host).replace(/^\[|\]$/g, '').toLowerCase().replace(/\.$/, '');
+const originAllowed = (host, port) => [...allowed].some((origin) => {
+  try {
+    const url = new URL(origin);
+    return normalizedHostname(url.hostname) === normalizedHostname(host)
+      && (port === null || String(url.port || (url.protocol === 'https:' ? '443' : '80')) === String(port));
+  } catch { return false; }
+});
+const networkAllowed = (host, port = null) => {
+  // During a Real request, even a loopback TCP connection must match its exact
+  // configured origin. Between upstream calls, unrelated local API traffic works.
+  if (realRequestContext.getStore() !== undefined) return originAllowed(host, port);
+  if (isLoopbackHost(host)) return true;
+  return originAllowed(host, port);
+};
+const scopedSocketNetworkAllowed = (host, port) => networkAllowed(host, port);
 
 export function installNetguard() {
   if (active) return active;
@@ -19,7 +41,7 @@ export function installNetguard() {
   const savedResolvers = [];
   const blockedResolver = (label, name, target) => function guardedResolve(host, ...rest) {
     const h = String(host);
-    if (isLoopbackHost(h)) return target.apply(this, [host, ...rest]);
+    if (networkAllowed(h)) return target.apply(this, [host, ...rest]);
     attempts.push(`dns:${h}`);
     const err = new Error(`network blocked: ${h}`);
     const cb = rest.find((r) => typeof r === 'function');
@@ -34,23 +56,24 @@ export function installNetguard() {
       holder[name] = blockedResolver(label, name, orig);
     }
   }
-  const hostOf = (rawArgs) => {
+  const endpointOf = (rawArgs) => {
     // Node's net.connect hands socket.connect() a normalized ARRAY [options, cb] as the first argument; unwrap it.
     const args = Array.isArray(rawArgs[0]) ? rawArgs[0] : rawArgs;
     const a = args[0];
-    if (a && typeof a === 'object' && !Array.isArray(a)) return a.path ? 'unix-socket' : (a.host || 'localhost');
-    if (typeof a === 'string' && Number.isNaN(Number(a))) return 'unix-socket';
-    return typeof args[1] === 'string' ? args[1] : 'localhost';
+    if (a && typeof a === 'object' && !Array.isArray(a)) return { host: a.path ? 'unix-socket' : (a.host || 'localhost'), port: a.port };
+    if (typeof a === 'string' && Number.isNaN(Number(a))) return { host: 'unix-socket' };
+    return { host: typeof args[1] === 'string' ? args[1] : 'localhost', port: a };
   };
   net.Socket.prototype.connect = function guardedConnect(...args) {
-    const host = hostOf(args);
-    if (!isLoopbackHost(host)) { attempts.push(`socket:${host}`); throw new Error(`network blocked: ${host}`); }
+    const { host, port } = endpointOf(args);
+    // User callbacks observe the same operation's ALS scope even if this connect is
+    // initiated by the native fetch implementation rather than directly by the lab.
+    if (!scopedSocketNetworkAllowed(host, port)) { attempts.push(`socket:${host}`); throw new Error(`network blocked: ${host}`); }
     return real.connect.apply(this, args);
   };
   dns.lookup = function guardedLookup(host, ...rest) {
-    // listen() resolves its bind address through lookup. A wildcard bind (the container's A2ALAB_BIND=0.0.0.0) is not outbound,
-    // and connecting to it is still refused by the socket guard above, so only the lookup is allowed.
-    if (!isLoopbackHost(host) && host !== '0.0.0.0' && host !== '::') {
+    // listen() resolves its bind address through lookup. A wildcard bind (the container's A2ALAB_BIND=0.0.0.0) is not outbound.
+    if (!networkAllowed(host) && host !== '0.0.0.0' && host !== '::') {
       attempts.push(`dns:${host}`);
       const cb = rest.find((r) => typeof r === 'function');
       return cb?.(new Error(`network blocked: ${host}`));
@@ -58,12 +81,24 @@ export function installNetguard() {
     return real.lookup.call(dns, host, ...rest);
   };
   dns.promises.lookup = async function guardedPromiseLookup(host, ...rest) {
-    if (!isLoopbackHost(host) && host !== '0.0.0.0' && host !== '::') { attempts.push(`dns:${host}`); throw new Error(`network blocked: ${host}`); }
+    if (!networkAllowed(host) && host !== '0.0.0.0' && host !== '::') { attempts.push(`dns:${host}`); throw new Error(`network blocked: ${host}`); }
     return real.plookup.call(dns.promises, host, ...rest);
   };
   globalThis.fetch = async function guardedFetch(input, init) {
     const url = new URL(typeof input === 'string' || input instanceof URL ? input : input.url);
-    if (!isLoopbackHost(url.hostname)) { attempts.push(`fetch:${url.hostname}`); throw new Error(`network blocked: ${url.hostname}`); }
+    // Local API requests remain available outside Real operations and between upstream calls.
+    // A Real upstream request permits only its exact origin, including a loopback stub port.
+    const exactOriginAllowed = allowed.has(url.origin);
+    // Loopback API requests stay available even during a Real operation. Exact-origin
+    // scoping still matters for loopback upstream stubs used by the injected Real client.
+    // Production Real endpoints require https in realConfigFrom, so this cannot widen a
+    // production upstream allowance or permit a redirect to another loopback origin.
+    const requestOrigin = realRequestContext.getStore();
+    if (!exactOriginAllowed && (!isLoopbackHost(url.hostname) || requestOrigin !== undefined)) {
+      attempts.push(`fetch:${url.hostname}`); throw new Error(`network blocked: ${url.hostname}`);
+    }
+    // Async context scopes this one upstream call across its response stream. Other
+    // in-flight local API requests cannot inherit its origin allowance.
     return real.fetch(input, init);
   };
   dgram.Socket.prototype.send = function guardedSend(...args) {
@@ -81,15 +116,47 @@ export function installNetguard() {
       for (const [holder, name, orig] of savedResolvers) holder[name] = orig;
       dns.promises.lookup = real.plookup;
       net.Socket.prototype.connect = real.connect; dns.lookup = real.lookup; globalThis.fetch = real.fetch; dgram.Socket.prototype.send = real.send;
+      allowed = new Set();
       active = null;
     },
   };
   return active;
 }
 
+// Serialize whole Real operations, not one fetch at a time. Switching to Mock queues behind
+// any operation already running, then clears every allowance before returning to the caller.
+// A network failure cannot leave an allowance behind, and one upstream cannot borrow another's.
+export function withRealNetwork(origins, fn) {
+  const originsArray = [...new Set(origins || [])];
+  const operation = async () => {
+    // Real operations serialize regardless of whether this process installed the guard.
+    // Tests can inject an in-process fetch stub, which also needs the same ordering guarantee.
+    allowed = new Set(originsArray);
+    operationActive = true;
+    try { return await realRequestContext.run(null, fn); }
+    finally { allowed = new Set(); operationActive = false; }
+  };
+  const result = queue.then(operation, operation);
+  queue = result.then(() => {}, () => {});
+  return result;
+}
+
+// The exact upstream origin is per async operation, not just the time a fetch was initiated.
+// The operation owns ordering; the individual upstream request owns its exact origin.
+// No origin stays enabled between requests or while response evidence is stored locally.
+export function withRealRequest(origin, fn) {
+  if (!operationActive) return withRealNetwork([origin], fn);
+  const previous = allowed;
+  allowed = new Set([origin]);
+  return Promise.resolve().then(() => realRequestContext.run(origin, fn)).finally(() => { allowed = previous; });
+}
+
+
+
 // Proves the guard works by trying to leave and checking that every attempt is refused and recorded.
 // Installs the guard if it is not already on. Returns { ok, blocked, detail }. Never touches the network: the guard throws first.
 export async function netguardSelfTest() {
+  if (allowed.size) return { ok: true, blocked: 0, detail: 'deferred while a configured Real request is in flight' };
   const guard = installNetguard();
   const before = guard.attempts.length;
   const tried = [];

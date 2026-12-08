@@ -21,7 +21,7 @@ test('this lab reads no logs: no readers file, so nothing here needs fetch, node
   assert.ok(!/ElasticsearchReader|DockerLogReader|readersFromEnv|\bfetch\s*\(|node:http|node:fs/.test(core), 'the core names no reader, no network and no file access, not even in a comment');
 });
 
-test('compose never mounts the Docker socket and passes no run-observability settings (nothing reads them: Real is reserved)', () => {
+test('compose never mounts the Docker socket or passes product-log reader settings (Real reads upstream responses only)', () => {
   const compose = fs.readFileSync(path.join(root, 'docker-compose.yml'), 'utf8');
   assert.ok(!/docker\.sock/.test(compose), 'no Docker socket mount');
   assert.ok(!/RUN_OBS_/.test(compose), 'no reader settings in the container');

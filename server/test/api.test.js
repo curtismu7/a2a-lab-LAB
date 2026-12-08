@@ -200,10 +200,11 @@ test('GET /api/diagram serves the a2a-flow diagram-studio data, uncached', async
   });
 });
 
-test('rule 19: POST /api/mode switches (mock) and answers 409 when Real is not configured', async () => {
+test('MODE: a same-mode request is confirmed and an unconfigured Real request is refused', async () => {
   await withServer(async (url) => {
     const post = (body) => fetch(`${url}/api/mode`, { method: 'POST', headers: { 'content-type': 'application/json', origin: url }, body: JSON.stringify(body) });
-    assert.deepEqual(await (await post({ source: 'mock' })).json(), { source: 'mock' });
+    const body = await (await post({ source: 'mock' })).json();
+    assert.equal(body.source, 'mock'); assert.equal(body.restartRequired, undefined);
     assert.equal((await post({ source: 'real' })).status, 409);
     assert.equal((await post({ source: 'banana' })).status, 400);
     assert.equal((await post({})).status, 400);

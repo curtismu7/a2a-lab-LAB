@@ -6,15 +6,17 @@ import { createHealth } from '../src/health.js';
 import { assertRunObservability } from '../src/runObservability.js';
 import { addEvent, currentRun, decisionLine } from '../src/runObs.js';
 
-const REAL_ENV = { A2ALAB_REAL_URL: 'https://gw.example', A2ALAB_REAL_CLIENT_ID: 'cid', A2ALAB_REAL_CLIENT_SECRET: 'x' };
+const REAL_ENV = { A2ALAB_REAL_URL: 'https://gw.example/as/token', A2ALAB_REAL_CLIENT_ID: 'cid', A2ALAB_REAL_CLIENT_SECRET: 'x', A2ALAB_REAL_SPECIALIST_CLIENT_ID: 'sid', A2ALAB_REAL_SPECIALIST_CLIENT_SECRET: 'y', A2ALAB_REAL_SUBJECT_TOKEN: 'subject', A2ALAB_REAL_GENERALIST_AUDIENCE: 'agent', A2ALAB_REAL_SPECIALIST_AUDIENCE: 'gateway', A2ALAB_REAL_GATEWAY_URL: 'https://gw.example/a2a' };
+const REMOTE_JWT = (act) => `${Buffer.from('{}').toString('base64url')}.${Buffer.from(JSON.stringify({ sub: 'person', act })).toString('base64url')}.sig`;
 
-async function withLab(fn, { env = {} } = {}) {
+async function withLab(fn, { env = {}, corrupt = false, realFetch } = {}) {
   const lines = [];
   const health = createHealth({ intervalMs: 3_600_000 });
   await health.ready;
   const saved = {};
   for (const [k, v] of Object.entries(env)) { saved[k] = process.env[k]; process.env[k] = v; }
-  const { server, url } = await startHttpServer({ port: 0, host: '127.0.0.1', app: createApp({ health, configFile: '/nonexistent/c.json', log: (l) => lines.push(l) }) });
+  const store = corrupt ? { state: () => { throw new Error('test store failure'); }, runs: () => { throw new Error('test store failure'); }, record: () => {}, ids: () => [], resetWorkspace: () => {} } : undefined;
+  const { server, url } = await startHttpServer({ port: 0, host: '127.0.0.1', app: createApp({ health, configFile: '/nonexistent/c.json', env, workspaces: store, realFetch, log: (l) => lines.push(l) }) });
   const base = url.replace(/\/$/, '');
   const call = async (method, path, body, ws = 'obs-a') => {
     const r = await fetch(`${base}${path}`, { method, headers: { 'content-type': 'application/json', origin: base, 'x-workspace': ws }, body: body === undefined ? undefined : JSON.stringify(body) });
@@ -146,7 +148,7 @@ test('the lab server writes one timestamped stdout line per decision: actor and 
   });
 });
 
-test('rule 19 still switches both ways; the record follows the mode: mock offers it, real (reserved) refuses with JSON, never a faked record', async () => {
+test('mode toggles immediately in both directions; each record comes from the selected source', async () => {
   await withLab(async ({ call, run }) => {
     assert.equal((await call('POST', '/api/mode', { source: 'real' })).status, 409);
     assert.equal((await call('POST', '/api/mode', { source: 'mock' })).status, 200);
@@ -154,21 +156,28 @@ test('rule 19 still switches both ways; the record follows the mode: mock offers
     assert.equal((await rec(call)).source, 'mock');
     assert.equal((await call('GET', '/api/info')).body.source, 'mock');
   });
+  const realFetch = async (url, init) => {
+    if (String(url) === new URL(REAL_ENV.A2ALAB_REAL_GATEWAY_URL).href) return new Response(JSON.stringify({ jsonrpc: '2.0', id: 1, result: { answer: 'ok' } }));
+    const p = new URLSearchParams(init.body);
+    const act = p.get('grant_type') === 'urn:ietf:params:oauth:grant-type:token-exchange' && p.get('audience') === REAL_ENV.A2ALAB_REAL_SPECIALIST_AUDIENCE;
+    return new Response(JSON.stringify({ access_token: REMOTE_JWT(act ? { sub: 'specialist', act: { sub: 'generalist' } } : { sub: 'generalist' }) }));
+  };
   await withLab(async ({ call, run }) => {
-    assert.equal((await call('POST', '/api/mode', { source: 'real' })).status, 200);
-    assert.equal((await call('POST', '/api/mode', { source: 'mock' })).status, 200);
+    const toggle = await call('POST', '/api/mode', { source: 'mock' });
+    assert.equal(toggle.status, 200);
+    assert.equal(toggle.body.restartRequired, undefined);
+    assert.equal((await call('GET', '/api/info')).body.source, 'mock');
+    await run(); assert.equal((await rec(call)).source, 'mock');
+    const back = await call('POST', '/api/mode', { source: 'real' });
+    assert.equal(back.status, 200);
     assert.equal((await call('GET', '/api/info')).body.source, 'real');
-    await run();
-    const r = await call('GET', '/api/run-observability');
-    assert.equal(r.status, 409);
-    assert.equal(r.body.error, 'real_not_offered');
-    assert.match(r.body.message, /reserved/);
-    assert.equal(r.body.record, undefined);
-  }, { env: REAL_ENV });
-  await withLab(async ({ call, run }) => { // back to Mock after Real: the record is offered again
-    await run();
-    assert.equal((await rec(call)).source, 'mock');
-  });
+    assert.equal(await rec(call), null, 'Mock evidence never appears as a Real run');
+    await run(); const record = await rec(call);
+    assert.equal(record.source, 'real');
+    assert.ok(record.rows.filter((r) => r.origin !== 'not-logged').every((r) => r.origin === 'response'));
+    assert.equal((await call('POST', '/api/mode', { source: 'mock' })).status, 200);
+    assert.equal(await rec(call), null, 'Real evidence never appears as a Mock run');
+  }, { env: { ...REAL_ENV, MODE: 'real' }, realFetch });
 });
 
 test('decisionLine strips anything that could forge a second line and caps long names', () => {
@@ -271,7 +280,7 @@ test('a failure building the record is logged (code and message only) and answer
       assert.equal(r.body.error, 'internal_error');
       assert.ok(r.body.message);
       assert.equal(err.mock.callCount(), 1);
-      assert.match(err.mock.calls[0].arguments[0], /run-observability failed: Error: MODE=bogus/);
-    }, { env: { MODE: 'bogus' } });
+      assert.match(err.mock.calls[0].arguments[0], /run-observability failed/);
+    }, { env: {}, corrupt: true });
   } finally { err.mock.restore(); }
 });

@@ -1,9 +1,17 @@
-// Rule 27 on this lab's page: the shared panel under the Decision, Mock only (Real is reserved here).
+// Rule 27: simulated Mock decisions or real upstream responses, never an invented log read.
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { render, screen, waitFor } from "@testing-library/react";
 import { RunObs, RUN_OBS_STREAMS } from "./PolicyGate";
 import { setJsonView } from "./JsonPane.jsx";
-import { mockRecord, realRecord } from "../run-observability/fixtures";
+import { mockRecord, realRecord as genericRealRecord } from "../run-observability/fixtures";
+
+// This lab reads no product logs. Its Real fixture has only upstream responses or
+// explicit unavailability, unlike the generic reader fixture imported above.
+const realRecord = {
+  ...genericRealRecord,
+  rows: genericRealRecord.rows.map((r) => ({ ...r, origin: r.origin === "logged" ? "response" : r.origin })),
+  coverage: Object.fromEntries(Object.entries(genericRealRecord.coverage).map(([k, v]) => [k, v === "logged" ? "response" : v])),
+};
 
 vi.mock("../api", () => ({ getRunObservability: vi.fn() }));
 import { getRunObservability } from "../api";
@@ -78,19 +86,26 @@ describe("RunObs", () => {
     await waitFor(() => expect(screen.getByTestId("ro-error").textContent).toMatch(/Could not reach the server/));
   });
 
-  it("Real (reserved): says it is not offered and never asks for or fakes a record", () => {
+  it("Real: fetches the response record, never labels it simulated or logged", async () => {
+    getRunObservability.mockResolvedValue({ record: realRecord });
     render(<RunObs run={RUN} tick="0" mode="real" />);
-    expect(screen.getByTestId("ro-real-not-offered").textContent).toMatch(/Not offered in Real mode/);
-    expect(screen.queryByTestId("ro-table")).toBeNull();
-    expect(getRunObservability).not.toHaveBeenCalled();
+    await waitFor(() => expect(screen.getByTestId("ro-table")).toBeTruthy());
+    expect(screen.queryByTestId("ro-real-not-offered")).toBeNull();
+    expect(getRunObservability).toHaveBeenCalledTimes(1);
+    expect(document.querySelector('tr[data-origin="response"]')).toBeTruthy();
+    expect(document.querySelector('tr[data-origin="simulated"], tr[data-origin="logged"]')).toBeNull();
+    expect(screen.getByTestId("ro-basis").textContent).toMatch(/response/);
   });
 
   it("switching Mock -> Real -> Mock works both ways", async () => {
     getRunObservability.mockResolvedValue({ record: mockRecord });
     const { rerender } = render(<RunObs run={RUN} tick="0" mode="mock" />);
     await waitFor(() => expect(screen.getByTestId("ro-table")).toBeTruthy());
+    getRunObservability.mockResolvedValue({ record: realRecord });
     rerender(<RunObs run={RUN} tick="0" mode="real" />);
-    expect(screen.getByTestId("ro-real-not-offered")).toBeTruthy();
+    expect(screen.getByTestId("ro-mismatch")).toBeTruthy();
+    await waitFor(() => expect(document.querySelector('tr[data-origin="response"]')).toBeTruthy());
+    getRunObservability.mockResolvedValue({ record: mockRecord });
     rerender(<RunObs run={RUN} tick="0" mode="mock" />);
     await waitFor(() => expect(screen.getByTestId("ro-table")).toBeTruthy());
   });

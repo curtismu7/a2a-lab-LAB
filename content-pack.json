@@ -16,7 +16,7 @@
       "authorize",
       "oauth",
       "policy",
-      "mock-only"
+      "real-capable"
     ]
   },
   "glossary": [
