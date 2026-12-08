@@ -2,9 +2,8 @@
 // (runObservability.js, never edited here): the one stdout line each decision leaves, the run an event belongs to, the
 // "current run" slice of a workspace's decision events, and the record builder.
 //
-// Mock only: every row is `simulated` and is one of the events this lab's own mock computed on this run (nothing is invented; a
-// layer the mock never touched says so). This lab's Real mode is RESERVED (no live data path): the route offers no real record, and the
-// panel will read Elasticsearch when Real exists.
+// Mock rows are `simulated`, computed here. Real rows are `response`, containing only
+// upstream responses this server received. Neither is claimed as a product log line.
 import { createHash } from 'node:crypto';
 import { createRunObservability, LAYERS } from './runObservability.js';
 
@@ -21,7 +20,7 @@ export function decisionLine(e) {
 // A correlation key for a mock token (not a secret): exchange #2 receives the exchange-#1 token and /api/tool the exchange-#2 token, so
 // the same key ties a call back to the exchange that minted its token. Identical tokens (same claims, same second) are indistinguishable.
 export const tokenKey = (t) => (t && typeof t === 'object'
-  ? createHash('sha256').update(JSON.stringify([t.sub, t.act?.sub, t.act?.act?.sub, t.scope, t.iat, t.exp])).digest('hex').slice(0, 12)
+  ? createHash('sha256').update(JSON.stringify([t.id, t.sub, t.act?.sub, t.act?.act?.sub, t.scope, t.iat, t.exp])).digest('hex').slice(0, 12)
   : null);
 
 const last = (events, f) => { for (let i = events.length - 1; i >= 0; i -= 1) if (f(events[i])) return events[i]; return null; };
@@ -86,11 +85,32 @@ export function mockLayers(events) {
   }));
 }
 
-export async function buildRunRecord({ events, clock = Date.now }) {
+const REAL_WHY = {
+  person: 'The subject token is supplied in server configuration. This panel does not read identity-provider sign-in logs.',
+  agent: 'No token-exchange response was received in this run.',
+  authorize: 'No separate PingOne Authorize response was received. This panel does not read its audit activity API.',
+  privilege: 'This lab does not read Privilege policy or approval logs. A gateway response is shown under Agent gateway.',
+  gateway: 'No A2A gateway response was received in this run.',
+  resource: 'The A2A response is evidence of the gateway call, not a separate resource-server log line.',
+};
+const REAL_PRODUCT = { agent: 'configured token endpoint', gateway: 'configured A2A gateway' };
+export function realLayers(events) {
+  return LAYERS.map((layer) => ({
+    layer, products: [], reason: REAL_WHY[layer],
+    responses: events.filter((e) => e.layer === layer).map((e) => ({ at: e.at, product: REAL_PRODUCT[layer] || 'API response', outcome: e.outcome, message: e.message, detail: e.detail })),
+  }));
+}
+
+export async function buildRunRecord({ events, source, clock = Date.now }) {
   const run = currentRun(events);
   if (!run.length) return null;
+  source = source || run[0].source || 'mock';
+  if (run.some((e) => (e.source || 'mock') !== source)) throw new Error('A run cannot mix Mock and Real events.');
+  if (!['mock', 'real'].includes(source)) throw new Error('Run observability source must be mock or real.');
   return createRunObservability({ clock }).collectRun({
     runId: `a2a-${Date.parse(run[0].at)}`, startedAt: run[0].at, endedAt: run[run.length - 1].at,
-    source: 'mock', layers: mockLayers(run), // no correlation: nothing is matched against logs here, so no id is declared and names stay readable
+    source, layers: source === 'mock' ? mockLayers(run) : realLayers(run), // response evidence: nothing is matched against product logs
+    // Only JWT-derived Real identity fields are correlation ids. Mock keeps whole names.
+    correlation: source === 'real' ? { actClientId: run.find((e) => e.actor)?.actor, traceId: run.find((e) => e.traceId)?.traceId } : {},
   });
 }

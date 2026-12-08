@@ -8,9 +8,10 @@ vi.mock("./api", () => ({
   getJson: vi.fn((url) => (url.startsWith("/api/info") ? info() : scenarios())),
   resetWorkspace: vi.fn(), setMode: vi.fn(),
 }));
-vi.mock("./components/PolicyGate", () => ({ default: () => null }));
+vi.mock("./components/PolicyGate", () => ({ default: ({ mode }) => <div data-testid="mounted-gate" data-mode={mode}>scenario actions</div> }));
 vi.mock("./components/DiagramTab", () => ({ default: () => null }));
 import App, { MODE_LINES } from "./App";
+import { setMode } from "./api";
 
 const STORY = (extra = {}) => ({ banner: "SERVER SENT", intro: "i", verticals: ["retail"], scenarios: [], talkTrack: [], ...extra });
 beforeEach(() => { sessionStorage.clear(); info = async () => ({ mode: "mock", realAvailable: false, hosted: false }); scenarios = async () => STORY({ hosted: false }); });
@@ -52,11 +53,13 @@ describe("Real-or-mock modal", () => {
     await screen.findByRole("alert");
     expect(screen.queryByTestId("mode-modal")).toBeNull();
     fail();
-    await waitFor(() => expect(screen.getByTestId("mode-badge").textContent).toBe("Mock"));
+    await waitFor(() => expect(screen.getByTestId("mode-badge").textContent).toBe("Unavailable"));
+    expect(screen.getByTestId("info-unavailable")).toBeTruthy();
+    expect(screen.queryByTestId("mode-seg")).toBeNull();
     expect(screen.queryByTestId("mode-modal")).toBeNull();
   });
 
-  it("shows nothing first, then REAL when /api/info answers Real, and the REAL line says Real is reserved and still simulated", async () => {
+  it("shows nothing first, then REAL with the upstream-response evidence line when /api/info answers Real", async () => {
     let release;
     info = () => new Promise((r) => { release = () => r({ mode: "real", realAvailable: true, hosted: false }); });
     render(<App />);
@@ -66,7 +69,41 @@ describe("Real-or-mock modal", () => {
     await waitFor(() => expect(screen.getByTestId("mode-modal").dataset.mode).toBe("real"));
     expect(screen.getByTestId("mode-modal").textContent).toMatch(/REAL/);
     expect(screen.getByTestId("mode-modal").textContent).toContain(MODE_LINES.real);
-    expect(screen.getByTestId("mode-modal").textContent).toMatch(/reserved/);
+    expect(screen.getByTestId("mode-modal").textContent).toMatch(/configured issuer/);
+    expect(screen.getByTestId("mode-modal").textContent).toMatch(/not a product-log read/);
+  });
+
+  it("switches immediately through the header and navigates to reload all data without a restart", async () => {
+    info = async () => ({ mode: "mock", realAvailable: true, hosted: false });
+    setMode.mockResolvedValue({ ok: true, status: 200, body: { source: "real" } });
+    const errors = [];
+    const consoleError = vi.spyOn(console, "error").mockImplementation((...args) => { errors.push(args.join(" ")); });
+    try {
+      render(<App />);
+      await screen.findByTestId("mode-modal");
+      fireEvent.click(screen.getByTestId("mode-real"));
+      await waitFor(() => expect(setMode).toHaveBeenCalledWith("real"));
+      // jsdom cannot perform a reload; its navigation error proves the page reload was requested.
+      await waitFor(() => expect(errors.some((e) => e.includes("Not implemented: navigation"))).toBe(true));
+    } finally { consoleError.mockRestore(); }
+  });
+
+  it("never mounts scenario actions with a guessed mode during startup or a mode-service outage", async () => {
+    let release;
+    info = () => new Promise((r) => { release = () => r({ mode: "real", realAvailable: true, hosted: false }); });
+    render(<App />);
+    await screen.findByTestId("top-menu");
+    expect(screen.queryByTestId("mounted-gate")).toBeNull();
+    expect(screen.queryByTestId("mode-seg")).toBeNull();
+    expect(screen.getByTestId("mode-badge").textContent).toBe("Loading");
+    release();
+    await waitFor(() => expect(screen.getByTestId("mounted-gate").dataset.mode).toBe("real"));
+    cleanup();
+    info = async () => { throw new Error("mode service unavailable"); };
+    render(<App />);
+    await screen.findByTestId("info-unavailable");
+    expect(screen.queryByTestId("mounted-gate")).toBeNull();
+    expect(screen.queryByTestId("mode-seg")).toBeNull();
   });
 
   it("a dismissed MOCK does not hide REAL", async () => {

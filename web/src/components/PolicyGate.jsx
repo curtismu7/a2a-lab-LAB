@@ -9,7 +9,7 @@ const GENERALIST = "generalist-agent";
 
 export function Hops({ hops, traceId }) {
   return (
-    <section aria-label="Mock hops with traceparent" data-testid="hops">
+    <section aria-label="Hops with traceparent" data-testid="hops">
       <h3>Hops (W3C traceparent) <span className="muted">trace {traceId}</span></h3>
       <div className="hops-grid">
       {hops.map((h) => (
@@ -27,10 +27,10 @@ export function Hops({ hops, traceId }) {
 // Rule 27: where this lab's own logs live and where they stream (the README says the same).
 export const RUN_OBS_STREAMS = [
   { product: "A2A Lab server (this lab)", lives: "the lab container's stdout: one timestamped line per decision (actor, outcome, code, trace id; never a token)", streams: "the family log collector to demo-logs-a2a-lab, then a SIEM, when the collector is set to watch this container (the lab does not ship them itself)" },
-  { product: "PingOne Authorize, Privilege, the agent gateway", lives: "not run by this lab: its gateway, registry and policy are mocks", streams: "nothing to stream" },
+  { product: "PingOne Authorize, Privilege, the agent gateway", lives: "Mock: not run by this lab, its gateway, registry and policy are mocks. Real: the configured issuer and gateway respond, but this lab reads no product logs.", streams: "nothing to stream from this lab" },
 ];
 
-/** What each layer logged for the run above. Mock: simulated rows from the decisions the mock computed. Real is reserved: no record. */
+/** Mock rows are computed here. Real rows are API responses, never labelled as product-log reads. */
 const TITLE = "What each layer logged for this run";
 const Note = ({ testId, children }) => (
   <div className="panel">
@@ -46,13 +46,13 @@ export function RunObs({ run, tick, mode }) {
   const [state, setState] = useState(null);
   useEffect(() => {
     let live = true;
-    if (!run || mode === "real") { setState(null); return undefined; }
+    if (!run) { setState(null); return undefined; }
     setState((s) => ({ ...(s || {}), pending: true }));
     getRunObservability().then((b) => { if (live) setState(b && "record" in b ? { record: b.record, message: b.message } : { record: b }); }, () => { if (live) setState({ record: { error: "unreachable", message: "Could not reach the server." } }); });
     return () => { live = false; };
   }, [run, tick, mode]);
   if (mode === "real") {
-    return <Note testId="ro-real-not-offered">Not offered in Real mode. This lab's Real mode is reserved: it has no live data path, so there is no real run whose logs could be read, and nothing is shown rather than something made up. Switch to Mock to see the simulated record. The panel will read Elasticsearch when Real exists.</Note>;
+    return <div className="panel"><RunObservability record={run && state ? state.record : null} source="real" streams={RUN_OBS_STREAMS} /></div>;
   }
   if (run && (!state || (state.pending && !state.record))) return <Note testId="ro-loading">Collecting this run's logs...</Note>;
   if (run && state && !state.record && state.message) return <Note testId="ro-none">{state.message}</Note>;
@@ -65,10 +65,13 @@ const WORDS = {
 };
 
 export function Verdict({ run }) {
-  if (!run) return <p className="muted" data-testid="verdict-empty">Pick a scenario to run it.</p>;
+  if (!run || (!run.decision && !run.hops?.length)) return <p className="muted" data-testid="verdict-empty">Pick a scenario to run it.</p>;
+  if (run.error) return <div className="verdict verdict--deny" data-testid="verdict" role="alert"><strong className="verdict__word">UPSTREAM ERROR</strong><p className="reason">{visible(run.fail)}</p></div>;
+  if (run.decision === "COMPLETE") return <div className="verdict verdict--allow" data-testid="verdict" role="status"><strong className="verdict__word">EXCHANGE COMPLETE — no gateway call was requested</strong><p className="muted" data-testid="stage">Stage: the CONFIGURED ISSUER responded</p><p className="reason">{visible(run.reason)}</p></div>;
+  if (!run.decision) return <div className="panel" data-testid="verdict"><strong>Exchange steps</strong><p className="muted">The returned step responses are shown below. No gateway verdict was requested.</p></div>;
   const [cls, word] = WORDS[run.decision] || ["deny", run.decision];
   const stageText = run.stage === "protocol" ? "the PROTOCOL answered (401 before anything else)"
-    : run.stage === "gateway" ? "the GATEWAY refused the chain"
+    : run.stage === "gateway" ? `the GATEWAY ${run.decision === "PERMIT" ? "accepted the specialist call" : "refused the call"}`
     : "the POLICY decided from the registry";
   return (
     <div className={`verdict verdict--${cls}`} data-testid="verdict" role="status">
@@ -87,49 +90,70 @@ export function Verdict({ run }) {
 
 /** The A2A handoff: exchange #1 (user consents, generalist acts), exchange #2 (specialist acts
  *  via the generalist), then the gated call. The nested act chain is built step by step. */
-function AgentCall({ tools, cast, vertical, onResult, user }) {
+function AgentCall({ tools, cast, vertical, onResult, user, mode, run, onRun, resetSignal }) {
   const [specialist, setSpecialist] = useState(cast.castSpecialist1);
   const [scope, setScope] = useState(cast.castScope);
   const [generalist, setGeneralist] = useState(GENERALIST);
   const [t1, setT1] = useState(null);
   const [t2, setT2] = useState(null);
   const [fail, setFail] = useState(null);
+  const [stepHops, setStepHops] = useState([]);
+  const stepToken = useRef(0);
+  useEffect(() => { stepToken.current += 1; setT1(null); setT2(null); setFail(null); setStepHops([]); onResult(null); onRun?.(null); }, [resetSignal]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  const publish = (body, realExchange = false) => {
+    const hops = [...stepHops, ...(body.hops || [])].map((hop, i) => ({ ...hop, n: i + 1 }));
+    const result = body.decision ? { ...body, hops: mode === "real" ? hops : body.hops } : mode === "real"
+      ? { decision: "COMPLETE", stage: "exchange", reason: realExchange ? "The configured issuer completed this exchange. No gateway call was requested by this step." : "The configured issuer returned this token.", hops, traceId: body.traceId, user: body.token?.sub, act: body.token?.act, scope: body.token?.scope }
+      : { stage: "exchange", hops, traceId: body.traceId };
+    setStepHops(hops); onResult(result); onRun?.(result);
+  };
+  const publishError = (body, fallback, previousHops = []) => {
+    const failText = body.detail || body.error || fallback;
+    const result = { error: true, fail: failText, hops: [...previousHops, ...(body.hops || [])].map((hop, i) => ({ ...hop, n: i + 1 })), traceId: body.traceId };
+    setFail(failText); onResult(result); onRun?.(result);
+  };
   const doExchangeOne = async () => {
-    setFail(null); setT1(null); setT2(null);
+    const token = ++stepToken.current;
+    setFail(null); setT1(null); setT2(null); setStepHops([]); onResult(null); onRun?.(null);
     const r = await exchangeOne({ user, generalist: generalist || GENERALIST, scope }, vertical).catch(() => ({ ok: false, body: {} }));
-    if (!r.ok) { setFail(r.body.detail || "Exchange #1 failed."); return; }
-    setT1(r.body.token);
+    if (token !== stepToken.current) return;
+    if (!r.ok) { publishError(r.body, "Exchange #1 failed."); return; }
+    setT1(r.body.token); publish(r.body, true);
   };
   const doExchangeTwo = async () => {
+    const token = ++stepToken.current;
     setFail(null); setT2(null);
     const r = await exchangeTwo({ generalistToken: t1, specialist: specialist || cast.castSpecialist1, scope }, vertical).catch(() => ({ ok: false, body: {} }));
-    if (!r.ok) { setFail(r.body.detail || "Exchange #2 failed."); return; }
-    setT2(r.body.token);
+    if (token !== stepToken.current) return;
+    if (!r.ok) { publishError(r.body, "Exchange #2 failed.", stepHops); return; }
+    setT2(r.body.token); publish(r.body, true);
   };
   const call = async () => {
+    const token = ++stepToken.current;
     setFail(null);
-    const res = await runTool({ token: t2, tool: tools[0]?.name || cast.castTool }, vertical).catch(() => ({ ok: false, status: 0, body: {} }));
-    if (res.body.decision) onResult(res.body);
-    else setFail(`Could not evaluate (${res.body.detail || res.body.error || res.status}).`);
+    const r = await runTool({ token: t2, tool: tools[0]?.name || cast.castTool }, vertical).catch(() => ({ ok: false, body: {} }));
+    if (token !== stepToken.current) return;
+    if (!r.body.decision) { publishError(r.body, `The call failed (${r.status || "network error"}).`, stepHops); return; }
+    publish(r.body);
   };
-  const chain = (t) => t ? `sub=${t.sub} -> act={${t.act.sub}${t.act.act ? ` -> ${t.act.act.sub}` : ""}}` : null;
+  const chain = (t) => t ? (t.opaque ? "Opaque token received; bearer held by the server" : `sub=${t.sub} -> act={${t.act?.sub}${t.act?.act ? ` -> ${t.act.act.sub}` : ""}}`) : null;
   return (
     <section className="panel" aria-labelledby="call-h" data-testid="agent-call">
       <h2 id="call-h"><span className="step-num" aria-hidden="true">2</span>The A2A handoff</h2>
-      <p className="muted">Two RFC 8693 exchanges build the nested act chain — act=&#123;specialist, act:&#123;generalist&#125;&#125; — then the gateway routes the specialist call only when the SPECIALIST is registered.</p>
+      <p className="muted">{mode === "real" ? "The configured issuer performs both RFC 8693 exchanges and the remote gateway owns authorization. Actor and subject credentials come from server configuration, not these demo fields. Bearer values stay on the server." : "Two RFC 8693 exchanges build the nested act chain — act={specialist, act:{generalist}} — then the gateway routes the specialist call only when the SPECIALIST is registered."}</p>
       <div className="agent-call-grid">
         <div>
-          <label htmlFor="call-user">Acting for (token sub)</label>
-          <input id="call-user" type="text" maxLength={64} defaultValue={user} data-testid="call-user" />
+          <label htmlFor="call-user">{mode === "real" ? "Acting for (configured subject)" : "Acting for (token sub)"}</label>
+          <input id="call-user" type="text" maxLength={64} defaultValue={mode === "real" ? "Configured on the server" : user} readOnly={mode === "real"} data-testid="call-user" />
         </div>
         <div>
           <label htmlFor="call-generalist">Generalist (exchange #1 actor)</label>
-          <input id="call-generalist" type="text" maxLength={64} value={generalist} onChange={(e) => setGeneralist(e.target.value)} data-testid="call-generalist" />
+          <input id="call-generalist" type="text" maxLength={64} value={mode === "real" ? "Configured on the server" : generalist} onChange={(e) => setGeneralist(e.target.value)} readOnly={mode === "real"} data-testid="call-generalist" />
         </div>
         <div>
           <label htmlFor="call-specialist">Specialist (exchange #2 actor)</label>
-          <input id="call-specialist" type="text" maxLength={64} value={specialist} onChange={(e) => setSpecialist(e.target.value)} data-testid="call-specialist" />
+          <input id="call-specialist" type="text" maxLength={64} value={mode === "real" ? "Configured on the server" : specialist} onChange={(e) => setSpecialist(e.target.value)} readOnly={mode === "real"} data-testid="call-specialist" />
         </div>
         <div>
           <label htmlFor="call-scope">Requested scope (narrowed at exchange #2)</label>
@@ -137,6 +161,7 @@ function AgentCall({ tools, cast, vertical, onResult, user }) {
         </div>
       </div>
       <div className="agent-call-bottom">
+        {mode === "real" && !t1 && <p className="muted" role="note">Choose a scenario above to run both exchanges and call the configured gateway. Its decision and returned token claims appear in the Decision below.</p>}
         <div className="actions" role="group" aria-label="Handoff steps">
           <button type="button" className="primary" onClick={doExchangeOne} data-testid="ex1-run">1. Consent &amp; exchange</button>
           <button type="button" onClick={doExchangeTwo} disabled={!t1} data-testid="ex2-run">2. Handoff to specialist</button>
@@ -154,7 +179,7 @@ function AgentCall({ tools, cast, vertical, onResult, user }) {
 }
 
 /** The live Agent Card registry (UC2.6): register or revoke a specialist; the very next decision moves. */
-function RegistryBoard({ vertical, onChanged }) {
+function RegistryBoard({ vertical, onChanged, mode }) {
   const [specialists, setSpecialists] = useState(null);
   const [name, setName] = useState("rogue-specialist");
   const [msg, setMsg] = useState(null);
@@ -172,12 +197,13 @@ function RegistryBoard({ vertical, onChanged }) {
   return (
     <section className="panel" aria-labelledby="reg-h" data-testid="registry-board">
       <h2 id="reg-h"><span className="step-num" aria-hidden="true">4</span>Agent Card registry (UC2.6)</h2>
-      <p className="muted">The registry is read on EVERY decision — authorization keys on WHO is acting, not just who they act for. Register or revoke a specialist and the next handoff moves. Flips are per workspace.</p>
+      {mode === "real" && <p className="muted" role="note">Remote-managed in Real mode. Local flips cannot change the upstream gateway's policy.</p>}
+      <p className="muted">{mode === "real" ? "Mock demonstrates registry-driven authorization on every decision. In Real the configured remote policy owns registration and this local board cannot alter it." : "The registry is read on EVERY decision — authorization keys on WHO is acting, not just who they act for. Register or revoke a specialist and the next handoff moves. Flips are per workspace."}</p>
       <label htmlFor="reg-name">Specialist</label>
       <input id="reg-name" type="text" maxLength={64} value={name} onChange={(e) => setName(e.target.value)} data-testid="reg-name" />
       <div className="actions" role="group" aria-label="Registration flips">
-        <button type="button" data-testid="reg-add" onClick={() => flip(true)}>Register</button>
-        <button type="button" data-testid="reg-remove" onClick={() => flip(false)}>Revoke</button>
+        <button type="button" data-testid="reg-add" disabled={mode === "real"} onClick={() => flip(true)}>Register</button>
+        <button type="button" data-testid="reg-remove" disabled={mode === "real"} onClick={() => flip(false)}>Revoke</button>
       </div>
       {msg && <p className="muted" role="status" data-testid="reg-msg">{msg}</p>}
       {specialists && (
@@ -190,13 +216,13 @@ function RegistryBoard({ vertical, onChanged }) {
 }
 
 /** UC2.7 protocol beat: the Agent Card is a real document; show it. */
-function AgentCardPanel({ vertical }) {
+function AgentCardPanel({ vertical, mode }) {
   const [card, setCard] = useState(null);
-  useEffect(() => { getAgentCard(vertical).then(setCard, () => setCard(null)); }, [vertical]);
+  useEffect(() => { setCard(null); getAgentCard(vertical).then(setCard, () => setCard(null)); }, [vertical, mode]);
   return (
     <section className="panel" aria-labelledby="card-h" data-testid="agent-card-panel">
       <h2 id="card-h"><span className="step-num" aria-hidden="true">5</span>Agent Card (UC2.7)</h2>
-      <p className="muted">The well-known discovery document of the A2A protocol. The TOOL call is what requires the bearer — a call without one is a real 401 before anything else.</p>
+      <p className="muted">{mode === "real" ? "The configured real Agent Card discovery document. A gateway authorization response is shown only after message/send." : "The well-known discovery document of the A2A protocol. The TOOL call is what requires the bearer — a call without one is a real 401 before anything else."}</p>
       {card ? <Json value={card} label="Agent Card" testId="agent-card" hot={["name", "url", "skills"]} /> : <p className="muted">Could not load the card.</p>}
     </section>
   );
@@ -218,7 +244,7 @@ export default function PolicyGate({ story, resetSignal, requestedId, onSelect, 
     const drop = () => token !== runToken.current;
     setFail(null);
     const sc = story.scenarios.find((s) => s.id === sid) || story.scenarios[0];
-    if (sc.protocolProbe) {
+    if (sc.protocolProbe && mode !== "real") {
       // UC2.7: show the 401 first (no bearer), then the full handoff and the permit.
       const unauth = await runTool({ tool: story.cast.castTool }, story.vertical).catch(() => ({ ok: false, status: 0, body: {} }));
       if (drop()) return;
@@ -228,18 +254,33 @@ export default function PolicyGate({ story, resetSignal, requestedId, onSelect, 
     if (sc.generalist == null) return;
     const e1 = await exchangeOne({ user: sc.user, generalist: sc.generalist, scope: sc.scope }, story.vertical).catch(() => ({ ok: false, body: {} }));
     if (drop()) return;
-    if (!e1.ok) { setRun(null); setFail(e1.body.detail || "Exchange #1 failed."); return; }
-    if (sc.specialist == null) { setRun(null); setFail("This scenario has no handoff: the generalist token alone is the depth-1 refusal, shown above."); return; }
+    if (!e1.ok) { const failure = { error: true, fail: e1.body.detail || e1.body.error || "Exchange #1 failed.", hops: e1.body.hops || [], traceId: e1.body.traceId }; setRun(failure); onRun?.(failure); return; }
+    if (sc.specialist == null) {
+      const exchangeOnly = mode === "real"
+        ? { decision: "COMPLETE", stage: "exchange", reason: "The configured issuer completed exchange #1. This scenario does not request exchange #2 or the gateway call; the depth-1 chain is not eligible for the lab's nested-handoff example.", hops: e1.body.hops || [], traceId: e1.body.traceId, user: e1.body.token?.sub, act: e1.body.token?.act, scope: e1.body.token?.scope }
+        : { decision: "DENY", stage: "policy", code: "chain_not_nested", reason: "This scenario has no handoff: exchange #1 alone produces a depth-1 act chain, not the required depth-2 nested handoff.", hops: [], traceId: e1.body.traceId, user: e1.body.token?.sub, act: e1.body.token?.act, scope: e1.body.token?.scope, chainDepth: 1 };
+      setRun(exchangeOnly); onRun?.(exchangeOnly); return;
+    }
+    if (mode === "real") {
+      const partial = { decision: "COMPLETE", stage: "exchange", reason: "The configured issuer completed exchange #1. Exchange #2 and the gateway call follow.", hops: e1.body.hops || [], traceId: e1.body.traceId, user: e1.body.token?.sub, act: e1.body.token?.act, scope: e1.body.token?.scope };
+      setRun(partial); onRun?.(partial);
+    }
     const e2 = await exchangeTwo({ generalistToken: e1.body.token, specialist: sc.specialist, scope: sc.scope }, story.vertical).catch(() => ({ ok: false, body: {} }));
     if (drop()) return;
-    if (!e2.ok) { setRun(null); setFail(e2.body.detail || "Exchange #2 failed."); return; }
+    if (!e2.ok) { const failure = { error: true, fail: e2.body.detail || e2.body.error || "Exchange #2 failed.", hops: [...(e1.body.hops || []), ...(e2.body.hops || [])].map((hop, i) => ({ ...hop, n: i + 1 })), traceId: e2.body.traceId || e1.body.traceId }; setRun(failure); onRun?.(failure); return; }
     const res = await runTool({ token: e2.body.token, tool: story.cast.castTool }, story.vertical).catch(() => ({ ok: false, status: 0, body: {} }));
     if (drop()) return;
-    if (res.body.decision) { setRun(res.body); onRun?.(res.body); } else { setRun(null); setFail(`Could not evaluate (${res.body.detail || res.body.error || res.status}).`); }
-  }, [story, onRun]);
+    if (res.body.decision) {
+      const response = mode === "real" ? { ...res.body, hops: [...(e1.body.hops || []), ...(e2.body.hops || []), ...(res.body.hops || [])].map((hop, i) => ({ ...hop, n: i + 1 })) } : res.body;
+      setRun(response); onRun?.(response);
+    } else {
+      const failure = { error: true, fail: `Could not evaluate (${res.body.detail || res.body.error || res.status}).`, hops: mode === "real" ? [...(e1.body.hops || []), ...(e2.body.hops || []), ...(res.body.hops || [])].map((hop, i) => ({ ...hop, n: i + 1 })) : res.body.hops || [], traceId: res.body.traceId };
+      setRun(failure); onRun?.(failure);
+    }
+  }, [story, onRun, mode]);
 
-  useEffect(() => { setRun(null); onRun?.(null); }, [resetSignal]); // eslint-disable-line react-hooks/exhaustive-deps
-  useEffect(() => { runScenario(id); }, [id, resetSignal, runScenario]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { runToken.current += 1; setRun(null); onRun?.(null); }, [resetSignal]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { runScenario(id); }, [id, runScenario]); // eslint-disable-line react-hooks/exhaustive-deps
 
   return (
     <div className="gate">
@@ -250,21 +291,21 @@ export default function PolicyGate({ story, resetSignal, requestedId, onSelect, 
         </div>
         <p className="lesson" data-testid="lesson">{scenario.lesson}</p>
       </section>
-      <AgentCall tools={story.tools} cast={story.cast} vertical={story.vertical} onResult={(r) => setRun(r)} user="demoUser" />
+      <AgentCall tools={story.tools} cast={story.cast} vertical={story.vertical} onResult={setRun} user="demoUser" mode={mode} run={run} onRun={onRun} resetSignal={resetSignal} />
       <section className="panel" aria-labelledby="res-h">
         <h2><span className="step-num" aria-hidden="true">3</span>Decision</h2>
         {fail && <p className="field-error" role="alert">{fail}</p>}
         <Verdict run={run} />
-        {run && <Hops hops={run.hops} traceId={run.traceId} />}
+        {run?.hops?.length > 0 && <Hops hops={run.hops} traceId={run.traceId} />}
       </section>
       <RunObs run={run} tick={`${resetSignal}-${boardTick}`} mode={mode} />
       <div className="duo">
-        <RegistryBoard vertical={story.vertical} onChanged={() => setBoardTick((n) => n + 1)} />
-        <AgentCardPanel vertical={story.vertical} />
+        <RegistryBoard vertical={story.vertical} mode={mode} onChanged={() => setBoardTick((n) => n + 1)} />
+        <AgentCardPanel vertical={story.vertical} mode={mode} />
       </div>
       <section className="panel" aria-labelledby="scen-h">
         <h2><span className="step-num" aria-hidden="true">6</span>Scenario (decoded)</h2>
-        <p className="tag tag--warn">{story.tokenLabel}</p>
+        {mode === "mock" && <p className="tag tag--warn">{story.tokenLabel}</p>}
         <Json value={{ user: scenario.user, generalist: scenario.generalist, specialist: scenario.specialist, scope: scenario.scope, protocolProbe: scenario.protocolProbe, expected: scenario.expected }} label="Scenario input" testId="scenario-prefs" hot={["specialist", "expected"]} />
         <h3>What we know, and how well</h3>
         <ul className="facts" data-testid="facts">

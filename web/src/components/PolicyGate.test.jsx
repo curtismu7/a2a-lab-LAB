@@ -41,6 +41,13 @@ describe("Verdict", () => {
     expect(screen.getByTestId("who").textContent).toContain("s -> g");
     expect(screen.getByTestId("who").textContent).toContain("chain depth 2");
   });
+  it("does not call a permitted Real gateway response a refusal", () => {
+    render(<Verdict run={{ decision: "PERMIT", stage: "gateway", reason: "The configured gateway accepted message/send." }} />);
+    expect(screen.getByTestId("stage").textContent).toBe("Stage: the GATEWAY accepted the specialist call");
+    expect(screen.getByTestId("stage").textContent).not.toContain("refused");
+    render(<Verdict run={{ decision: "DENY", stage: "gateway" }} />);
+    expect(screen.getAllByTestId("stage").at(-1).textContent).toBe("Stage: the GATEWAY refused the call");
+  });
 });
 
 describe("Hops", () => {
@@ -98,6 +105,60 @@ describe("PolicyGate", () => {
     expect(runTool).toHaveBeenNthCalledWith(1, { tool: "get_itinerary_summary" }, "airlines");
     // the 401 hop data is rendered in the hops panel of the final permit run is separate; assert the call order instead
     expect(exchangeOne).toHaveBeenCalled();
+  });
+
+  it("Real exchange-only scenario reports the received exchange, never a fabricated gateway DENY", async () => {
+    exchangeOne.mockResolvedValue({ ok: true, body: { token: { sub: "u", act: { sub: "g" }, scope: "s" }, traceId: "trace-one", hops: [{ n: 1, label: "Received actor token", request: "redacted request", response: "HTTP/1.1 200 received" }] } });
+    render(<PolicyGate story={STORY} resetSignal={0} requestedId="a2a-plain-act" mode="real" />);
+    await waitFor(() => expect(screen.getByTestId("verdict").textContent).toContain("EXCHANGE COMPLETE"));
+    expect(screen.getByTestId("verdict").textContent).not.toContain("DENIED");
+    expect(screen.getByTestId("hops").textContent).toContain("HTTP/1.1 200 received");
+    expect(exchangeTwo).not.toHaveBeenCalled(); expect(runTool).not.toHaveBeenCalled();
+  });
+
+  it("Real manual exchanges and a failed gateway call retain every returned hop in the shared run", async () => {
+    const token1 = { sub: "u", act: { sub: "g" } };
+    const token2 = { sub: "u", act: { sub: "s", act: { sub: "g" } } };
+    exchangeOne.mockResolvedValue({ ok: true, body: { token: token1, hops: [{ n: 0, label: "exchange one", response: "HTTP/1.1 200 one" }], traceId: "trace-one" } });
+    exchangeTwo.mockResolvedValue({ ok: true, body: { token: token2, hops: [{ n: 0, label: "exchange two", response: "HTTP/1.1 200 two" }], traceId: "trace-two" } });
+    runTool.mockResolvedValue({ ok: false, status: 403, body: { decision: "DENY", stage: "gateway", hops: [{ n: 1, label: "gateway refusal", response: "HTTP/1.1 403 refused safely" }] } });
+    const user = userEvent.setup();
+    render(<PolicyGate story={STORY} resetSignal={0} requestedId="unknown-no-auto-run" mode="real" />);
+    await user.click(screen.getByTestId("ex1-run"));
+    await waitFor(() => expect(screen.getByTestId("ex2-run").disabled).toBe(false));
+    await user.click(screen.getByTestId("ex2-run"));
+    await waitFor(() => expect(screen.getByTestId("call-run").disabled).toBe(false));
+    await user.click(screen.getByTestId("call-run"));
+    await waitFor(() => expect(screen.getByTestId("verdict").textContent).toContain("DENIED"));
+    const text = screen.getByTestId("hops").textContent;
+    expect(text).toContain("exchange one"); expect(text).toContain("exchange two"); expect(text).toContain("gateway refusal");
+    expect([...screen.getByTestId("hops").querySelectorAll("summary")].map((n) => n.textContent)).toEqual(["1. exchange one", "2. exchange two", "3. gateway refusal"]);
+    expect(exchangeTwo).toHaveBeenCalledWith(expect.objectContaining({ generalistToken: token1 }), "airlines");
+  });
+
+  it("Reset discards a late manual response and its stale handle and result", async () => {
+    let release;
+    exchangeOne.mockResolvedValue({ ok: true, body: { token: { act: { sub: "g" } } } });
+    runTool.mockResolvedValue({ ok: true, body: { decision: "PERMIT" } }); exchangeTwo.mockResolvedValue({ ok: true, body: { token: {} } });
+    const user = userEvent.setup();
+    const { rerender } = render(<PolicyGate story={STORY} resetSignal={0} requestedId="a2a-handoff" mode="real" />);
+    await waitFor(() => expect(screen.getByTestId("verdict").textContent).toContain("PERMITTED"));
+    exchangeOne.mockReturnValue(new Promise((r) => { release = () => r({ ok: true, body: { token: { id: "rt_v1_stale", sub: "old" }, hops: [{ n: 1, label: "stale evidence", response: "old" }] } }); }));
+    await user.click(screen.getByTestId("ex1-run"));
+    rerender(<PolicyGate story={STORY} resetSignal={1} requestedId="a2a-handoff" mode="real" />);
+    release();
+    await waitFor(() => expect(screen.getByTestId("ex2-run").disabled).toBe(true));
+    expect(screen.queryByTestId("verdict")).toBeNull();
+    expect(screen.getByTestId("chain-view").textContent).not.toContain("sub=old");
+    expect(screen.queryByText("stale evidence")).toBeNull();
+  });
+
+  it("a failed automatic exchange keeps upstream error evidence in the Decision panel", async () => {
+    exchangeOne.mockResolvedValue({ ok: false, status: 502, body: { error: "upstream_unavailable", detail: "issuer refused safely", traceId: "trace-failed", hops: [{ n: 1, label: "failed exchange", response: "HTTP/1.1 503 received refusal" }] } });
+    render(<PolicyGate story={STORY} resetSignal={0} requestedId="a2a-handoff" mode="real" />);
+    await waitFor(() => expect(screen.getByTestId("verdict").textContent).toContain("UPSTREAM ERROR"));
+    expect(screen.getByTestId("verdict").textContent).toContain("issuer refused safely");
+    expect(screen.getByTestId("hops").textContent).toContain("HTTP/1.1 503 received refusal");
   });
 
   it("registry board: register and revoke flip the live registry", async () => {

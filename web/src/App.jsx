@@ -26,7 +26,7 @@ const CHAIN = "a mock A2A delegation chain, a mock Agent Card registry and a moc
 export const MODE_LINES = {
   mock: `Everything on this page is simulated: ${CHAIN}. ${TAIL}`,
   hosted: `Hosted simulation: ${CHAIN}. ${TAIL}`,
-  real: `Real is reserved in this build: it has no live data path, so the runs still use ${CHAIN}. ${TAIL}`,
+  real: "Real mode: the configured issuer performs two RFC 8693 exchanges and the configured A2A gateway answers the specialist call. Credentials and bearer tokens stay on the server. The remote policy service owns authorization; the response panel is evidence, not a product-log read.",
 };
 
 const hashParts = () => {
@@ -95,13 +95,13 @@ export default function App() {
         <span className="shell-brand">
           <span className="shell-logo" aria-hidden="true">A2A</span>
           <h1>A2A Lab</h1>
-          {info && info.mode === "real"
-            ? <span className="mode-chip" data-mode="real" data-testid="mode-badge">Real</span>
-            : <span className="mode-chip" data-mode="mock" data-testid="mode-badge">Mock</span>}
+          {info
+            ? <span className="mode-chip" data-mode={info.mode} data-testid="mode-badge">{info.mode === "real" ? "Real" : "Mock"}</span>
+            : <span className="mode-chip" data-mode="unavailable" data-testid="mode-badge">{info === null ? "Unavailable" : "Loading"}</span>}
         </span>
         <nav className="shell-nav shell-bar__nav" aria-label="Lab sections">{tabLinks}</nav>
         <TopMenu
-          mode={{ value: info ? info.mode : "mock", onChange: async (m) => { const res = await setMode(m).catch(() => ({ ok: false })); if (res.ok) window.location.reload(); else setResetMsg(res.body?.detail || "Could not switch mode."); }, realAvailable: info ? info.realAvailable : null }}
+          mode={info ? { value: info.mode, onChange: async (m) => { const res = await setMode(m).catch(() => ({ ok: false })); if (res.ok) window.location.reload(); else setResetMsg(res.body?.detail || "Could not switch mode."); }, realAvailable: info.realAvailable } : null}
           vertical={{ value: vertical, onChange: setVertical, options: verticals }}
           theme={{ value: theme, onChange: setTheme }}
           fontSize={{ value: fontStep, onChange: setFontStep }}
@@ -124,6 +124,7 @@ export default function App() {
       <main className="page">
         <ReturnLink app="a2a-lab" />
         {error && <p className="app-error" role="alert">Could not load the lab ({error}). Is the server running?</p>}
+        {info === null && <p className="app-error" role="alert" data-testid="info-unavailable">The lab mode could not be determined. Scenario actions are disabled; retry by reloading this page.</p>}
         <p className="sr-only" role="status" aria-live="polite">{resetMsg}</p>
         {!presenter && (
           <div className="page-head">
@@ -132,14 +133,14 @@ export default function App() {
           </div>
         )}
         <div id={`panel-${tab}`}>
-          {error ? null : !story ? <p className="muted">Loading...</p> : (
+          {error ? null : !story || !info ? <p className="muted">{info === null ? "Mode unavailable; no Real or Mock operation was started." : "Loading..."}</p> : (
             <>
               {presenter && tab !== "talk" && (
                 <aside className="presenter-say" data-testid="presenter-say" aria-label="Talk track">
                   {story.talkTrack.filter((t) => (tab === "gate" ? ["say-first", "two-things", "chain", "least-privilege", "who-acting", "unverified"] : ["say-first"]).includes(t.id)).map((t) => <p key={t.id}><strong>{t.title}.</strong> {t.say}</p>)}
                 </aside>
               )}
-              {tab === "gate" && <PolicyGate key={story.vertical} story={story} resetSignal={resetSignal} requestedId={requested} onSelect={pickScenario} mode={info ? info.mode : "mock"} onRun={setLastRun} />}
+              {tab === "gate" && <PolicyGate key={story.vertical} story={story} resetSignal={resetSignal} requestedId={requested} onSelect={pickScenario} mode={info.mode} onRun={setLastRun} />}
               {tab === "diagram" && <DiagramTab vertical={vertical} resetSignal={resetSignal} run={lastRun} />}
               {tab === "talk" && <TalkTrack talk={story.talkTrack} />}
       <TalkTrackDialog isOpen={talkOpen} onClose={() => setTalkOpen(false)} talk={story?.talkTrack || []} />

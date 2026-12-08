@@ -9,7 +9,7 @@ export async function getJson(url) {
   return r.json();
 }
 
-// POST /api/mode: the rule 19 Mock/Real toggle. 409 when Real is not configured.
+// Rule 19: switch immediately; all data is reloaded for the selected source.
 export async function setMode(source) {
   const r = await workspaceFetch("/api/mode", { method: "POST", body: JSON.stringify({ source }) });
   let body = {};

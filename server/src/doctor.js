@@ -13,7 +13,7 @@ export async function runChecks({ env = process.env, cast = DEFAULT_CAST } = {})
   const add = (id, level, detail) => checks.push({ id, level, detail });
 
   const major = Number(process.versions.node.split('.')[0]);
-  add('node', major >= 20 ? 'pass' : 'fail', `v${process.versions.node} (need >= 20)`);
+  add('node', major >= 26 ? 'pass' : 'fail', `v${process.versions.node} (need >= 26)`);
 
   try { add('mode', 'pass', `mode=${modeFrom(env)}${realAvailableFrom(env) ? ' (Real configured)' : ' (Mock only)'}${env.A2ALAB_HOSTED === '1' ? '; hosted build' : ''}`); }
   catch (e) { add('mode', 'fail', e.message); }
@@ -37,6 +37,12 @@ export async function runChecks({ env = process.env, cast = DEFAULT_CAST } = {})
   add('scenarios', raw.scenarios.length >= 5 && !wrong.length ? 'pass' : 'fail', wrong.length ? `scenarios that do not give their expected decision: ${wrong.join(', ')}` : `${raw.scenarios.length} scenarios each give their expected decision`);
   const facts = raw.facts.filter((f) => !['measured', 'inferred', 'UNVERIFIED'].includes(f.status));
   add('facts-labelled', facts.length ? 'fail' : 'pass', facts.length ? 'a fact has no status label' : 'every fact is labelled measured, inferred or UNVERIFIED');
+  let selectedMode = 'mock';
+  try { selectedMode = env.A2ALAB_HOSTED === '1' ? 'mock' : modeFrom(env); } catch { /* the mode check above carries the actionable error */ }
+  if (realAvailableFrom(env)) {
+    try { (await import('./real.js')).realOriginsFrom(env); } catch (e) { add('real-endpoints', 'fail', e.message); }
+  }
+
   const text = JSON.stringify([raw]);
   const holes = unfilled(text, DEFAULT_CAST);
   add('story-tokens', holes.length ? 'fail' : 'pass', holes.length ? `unfilled {{tokens}}: ${[...new Set(holes)].join(', ')}` : 'every {{cast}} token is filled');
@@ -54,7 +60,7 @@ export async function runChecks({ env = process.env, cast = DEFAULT_CAST } = {})
   const ng = await netguardSelfTest();
   add('netguard', ng.ok ? 'pass' : 'fail', ng.ok ? `blocked fetch, socket, socket-by-IP, dns lookup, dns resolve and udp to a non-loopback host (${ng.blocked}/6)` : ng.detail);
 
-  add('tenant', 'pass', 'mock only: no tenant, no credentials, no outbound network');
+  add('tenant', 'pass', realAvailableFrom(env) ? `starts in ${selectedMode}: per-request configured token/card/gateway origins only; response evidence, no product-log reader` : 'mock: no tenant, no credentials, no outbound network');
   return checks;
 }
 

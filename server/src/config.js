@@ -1,18 +1,13 @@
-// Deployment configuration: the MODE switch (rule 18) and the Mock/Real toggle (rule 19).
-// One image serves the local standalone and the hosted SE build.
-// Mock is the only fully-offline mode. Real (owner-run) is configured via the environment:
-// A2ALAB_REAL_URL + A2ALAB_REAL_CLIENT_ID + A2ALAB_REAL_CLIENT_SECRET (owner-verified; agents never use live
-// credentials). This lab's Real mode is RESERVED: the toggle mechanics follow rule 19 (409 when unconfigured,
-// disabled tooltip), and a configured Real mode reports realAvailable — but this build has no live-gateway
-// data path yet, so Mock stays the story until a Real backend is wired in.
-// When Real is not configured, POST /api/mode answers 409 and the toggle is disabled with a how-to tooltip.
+// Rule 19: Real when completely configured, otherwise Mock. The live toggle switches
+// immediately; configured origins are temporarily allowed only around individual Real calls.
+import { REAL_ENV_NAMES } from './real.js';
 
-// Which real configuration exists (never the values — only whether they are present).
+// Presence only. Validation happens before the server opens Real networking, never in a response containing values.
 export function realAvailableFrom(env = process.env) {
-  return Boolean(env.A2ALAB_REAL_URL && env.A2ALAB_REAL_CLIENT_ID && env.A2ALAB_REAL_CLIENT_SECRET);
+  return REAL_ENV_NAMES.every((name) => Boolean(env[name]));
 }
 
-// The launch mode (rule 18). Default: Real if configured, else Mock.
+// The initial runtime mode. Hosted stays Mock; MODE selects the first source.
 export function modeFrom(env = process.env) {
   if (env.MODE === undefined || env.MODE === '') return realAvailableFrom(env) ? 'real' : 'mock';
   const m = env.MODE;
