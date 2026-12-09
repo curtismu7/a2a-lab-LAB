@@ -72,7 +72,7 @@ export const mockTokenRoles = (issued = [], mode = "mock") => {
   if (!subject) return [];
   return [
     { kind: "sign-in", title: TOKEN_ROLES["sign-in"], exchange: 1, claims: { sub: subject.sub, aud: "a2a-gateway", source: "local mock exchange #1; not a separate sign-in or issuer HTTP request" } },
-    { kind: "actor-token", title: TOKEN_ROLES["actor-token"], exchange: 1, claims: { sub: subject.act?.sub, client_id: subject.act?.sub, aud: "a2a-gateway", source: "local mock actor claim; not a separate actor-token issuance or issuer HTTP request" } },
+    { kind: "actor-token", title: TOKEN_ROLES["actor-token"], exchange: 1, claims: { sub: subject.act?.sub, aud: "a2a-gateway", source: "local mock actor claim; not a separate actor-token issuance or issuer HTTP request" } },
     ...(delegated ? [{ kind: "token-exchange", title: TOKEN_ROLES["token-exchange"], exchange: 2, claims: publicClaims(delegated) }] : []),
   ];
 };

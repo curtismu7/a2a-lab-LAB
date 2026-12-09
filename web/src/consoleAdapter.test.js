@@ -123,7 +123,7 @@ describe("lab adapter into the published evidence kit", () => {
     const records = mockTokenRoles(issued);
     expect(records.map(({ title, exchange, claims }) => ({ title, exchange, claims }))).toEqual([
       { title: "User token", exchange: 1, claims: { sub: "demoUser", aud: "a2a-gateway", source: "local mock exchange #1; not a separate sign-in or issuer HTTP request" } },
-      { title: "Agent token", exchange: 1, claims: { sub: "generalist-agent", client_id: "generalist-agent", aud: "a2a-gateway", source: "local mock actor claim; not a separate actor-token issuance or issuer HTTP request" } },
+      { title: "Agent token", exchange: 1, claims: { sub: "generalist-agent", aud: "a2a-gateway", source: "local mock actor claim; not a separate actor-token issuance or issuer HTTP request" } },
       { title: "Delegated token", exchange: 2, claims: issued[1].token },
     ]);
     expect(records.every(({ claims }) => !Object.hasOwn(claims, "raw") && !Object.hasOwn(claims, "id"))).toBe(true);
