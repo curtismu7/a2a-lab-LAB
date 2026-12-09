@@ -3,6 +3,7 @@ import ConsoleViews, { consoleViewKey, nextConsoleStep, startConsoleViewOf } fro
 import AgentColumn from "./agent-run/AgentColumn.jsx";
 import EvidenceColumn from "./agent-run/EvidenceColumn.jsx";
 import useRevealedHops from "./agent-run/useRevealedHops.js";
+import { useMediaQuery } from "./agent-run/FlowControls";
 import TopologyView from "./agent-run/TopologyView.jsx";
 import TokensView from "./agent-run/TokensView.jsx";
 import ConsoleTokenRoles, { MockTokenRoles } from "./ConsoleTokenRoles.jsx";
@@ -13,6 +14,7 @@ import { adaptHops, diagramForConsole, explainApiCall, findScenario, mockTokenRo
 import Json from "./components/JsonPane.jsx";
 import VerifyMark from "./components/VerifyMark.jsx";
 import { A2A_CONSOLE_GUIDE } from "./consoleGuide.js";
+import { laneStroke } from "./evidence/lanes";
 
 export function openDetailsView({ mount = false } = {}) {
   if (startConsoleViewOf("/a2a-lab/", "console") === "details") return;
@@ -48,13 +50,37 @@ export function viewForHistoryState(state, hash = "") {
 const TOPOLOGY_ACTOR = { specialist: "agent", a2a: "agent", tool: "api" };
 const topologyActor = (id) => TOPOLOGY_ACTOR[id] || id;
 const topologyHop = (hop) => ({ ...hop, from: topologyActor(hop.from), to: topologyActor(hop.to) });
-const topologyGraph = (graph) => graph ? { ...graph,
-  nodes: (graph.nodes || []).map((node) => ({ ...node, id: topologyActor(node.id) })),
-  edges: (graph.edges || []).map((edge) => ({ ...edge, source: topologyActor(edge.source), target: topologyActor(edge.target), hop: edge.hop ? topologyHop(edge.hop) : null })),
-} : null;
+// Nine desktop-wide actors become unreadable at phone fit (about 3px text).
+// A single column also keeps paired request/reply detours inside the narrow canvas.
+export const PHONE_TOPOLOGY_Y = {
+  user: 0, portal: 130,
+  generalist: 260, idp: 390,
+  gateway: 520, registry: 650,
+  agent: 780, idp2: 910,
+  api: 1040,
+};
+export function graphForConsoleTopology(graph, phone = false, reference = null) {
+  if (!graph) return null;
+  // Returned evidence omits the reference graph. Keep only those returned actors, but retain
+  // their supplied coordinates rather than silently switching to the generic compact layout.
+  const supplied = new Map((reference?.nodes || []).map((node) => [topologyActor(node.id), node]));
+  return { ...graph,
+    nodes: (graph.nodes || []).map((node) => {
+      const id = topologyActor(node.id);
+      const known = supplied.get(id);
+      const position = node.x != null && node.y != null ? node : known;
+      return { ...node, id, ...(position ? { x: position.x, y: position.y } : {}), ...(phone ? { x: 0, y: PHONE_TOPOLOGY_Y[id] ?? position?.y ?? 0 } : {}) };
+    }),
+    edges: (graph.edges || []).map((edge) => ({ ...edge, source: topologyActor(edge.source), target: topologyActor(edge.target), hop: edge.hop ? topologyHop(edge.hop) : null })),
+  };
+}
+const topologyGraph = graphForConsoleTopology;
+// Both Console and Details must use the graph's actor IDs. Raw specialist/tool
+// endpoints cannot attach to React Flow's aliased agent/api nodes.
+export const hopsForConsoleTopology = (hops) => hops.map(topologyHop);
 
 function A2aTopologyView({ hops, shown, selected, onSelect, graph, runKey, JsonView }) {
-  return <TopologyView hops={hops.map(topologyHop)} shown={shown.map(topologyHop)} selected={selected} onSelect={onSelect} graph={topologyGraph(graph)} JsonView={JsonView} runKey={runKey} futureEdges fitRoutes explain={A2A_CONSOLE_GUIDE.node} />;
+  return <TopologyView hops={hopsForConsoleTopology(hops)} shown={hopsForConsoleTopology(shown)} selected={selected} onSelect={onSelect} graph={graph} JsonView={JsonView} runKey={runKey} futureEdges fitRoutes explain={A2A_CONSOLE_GUIDE.node} />;
 }
 
 export default function ConsoleHost({ controller, story, mode, shellBar, onViewChange, onStartOver, onClear, onScenario, renderDetails, graph }) {
@@ -63,6 +89,7 @@ export default function ConsoleHost({ controller, story, mode, shellBar, onViewC
   // Keep the kit callback stable: an App tab update is not a new kit view transition.
   const viewCallback = useRef(onViewChange);
   useEffect(() => { viewCallback.current = onViewChange; }, [onViewChange]);
+  const phone = useMediaQuery("(max-width: 600px)");
   const [consoleView, setConsoleView] = useState(() => startConsoleViewOf("/a2a-lab/", "console"));
   const publishView = useCallback((view, extra) => { setConsoleView(view); viewCallback.current?.(view, switchConsoleView({ extra })); }, []);
   const [turns, setTurns] = useState([]);
@@ -72,7 +99,7 @@ export default function ConsoleHost({ controller, story, mode, shellBar, onViewC
   const active = useRef(null);
   const serial = useRef(0);
   const hops = useMemo(() => adaptHops(run?.hops || [], run || {}, mode, tokens), [run, mode, tokens]);
-  const consoleGraph = useMemo(() => diagramForConsole(graph, hops), [graph, hops]);
+  const consoleGraph = useMemo(() => topologyGraph(diagramForConsole(graph, hops), phone, graph), [graph, hops, phone]);
   const [runKey, setRunKey] = useState(`${mode}:empty`);
   const publishedRun = useRef(null);
   const publication = useRef(0);
@@ -163,7 +190,7 @@ export default function ConsoleHost({ controller, story, mode, shellBar, onViewC
     suggestions: { items: promptsFor(story) }, placeholder: "Type an existing scenario exactly", maxLength: 500,
     step: { disabled: !nextConsoleStep({ hops, live }), onStep: () => live.stepForward(), title: "Reveal one entry from the current run; sends nothing" },
   }} />;
-  const publicRun = { hops, shown: showing, live, selected, onSelect: setSelected, runKey, JsonView: Json, mode };
+  const publicRun = { hops, live, selected, onSelect: setSelected, runKey, JsonView: Json, mode };
   const flowControls = { revealed: live.revealed, total: live.total, playing: live.playing, held: live.held, speed: live.speed, toggle: live.toggle, replay: live.replay, stepBack: live.stepBack, stepForward: live.stepForward, setSpeed: live.setSpeed };
   const localRefusal = !hops.length && run?.decision === "DENY" ? <span className="console-refusal a2a-local-refusal" data-testid="console-refusal" role="status">
     <strong>Refused before the gateway: {run.code}</strong>
@@ -179,6 +206,8 @@ export default function ConsoleHost({ controller, story, mode, shellBar, onViewC
     // the real TokensView's empty state, without a fabricated hop to get past that branch.
     tokens: !hops.length && !run ? undefined : <>{semanticTokens}<TokensView shown={showing} selected={selected} onSelect={setSelected} JsonView={Json} /></>,
   }} selected={selected} onSelect={setSelected} labId="/a2a-lab/" runKey={runKey} JsonView={Json} onReplay={live.replay} onSkip={live.skip} saveTurns={turns.slice(-1)} working={busy} decision={run ? { outcome: run.error ? "ERROR" : run.decision || (run.stage === "exchange1" ? "EXCHANGE COMPLETE" : "IN PROGRESS"), text: run.error ? run.fail : run.reason } : null} flowControls={flowControls} />;
-  return <div data-empty={!hops.length} style={{ display: "contents" }}><ConsoleTokenRoles records={shownRoles} consoleView={consoleView} runKey={runKey} shownKey={showing.map((hop) => hop.n).join(",")} /><ConsoleViews labId="/a2a-lab/" externalHeader onViewChange={publishView} intro={{ ...A2A_CONSOLE_GUIDE, summary: localRefusal, step: explainApiCall }} prompts={promptsFor(story)} usedPrompts={history} busy={busy} onFill={setDraft} onAsk={ask} shellBar={shellBar} agent={agent} run={{ ...publicRun, shown: showing, hops }} graph={consoleGraph} layoutProps={{ ...layoutRest, labId: "/a2a-lab/", onStartOver: clear, evidence }} details={(slot) => <div className="console-details"><div className="page-status"><VerifyMark id="a2a-lab" /></div>{renderDetails(slot, { run, hops: showing })}</div>} /></div>;
+  // A concrete host wrapper keeps data-empty effective on every descendant; display:contents
+  // also lost the fourth supplied teaching step in Chrome's layout, not just its own box.
+  return <div className="a2a-console-host" data-empty={!hops.length} style={{ "--console-reference-lane": laneStroke("portal") }}><ConsoleTokenRoles records={shownRoles} consoleView={consoleView} runKey={runKey} shownKey={showing.map((hop) => hop.n).join(",")} /><ConsoleViews labId="/a2a-lab/" externalHeader onViewChange={publishView} intro={{ ...A2A_CONSOLE_GUIDE, summary: <><span data-testid="a2a-header-summary">{A2A_CONSOLE_GUIDE.summary}</span>{localRefusal}</>, step: explainApiCall }} prompts={promptsFor(story)} usedPrompts={history} busy={busy} onFill={setDraft} onAsk={ask} shellBar={shellBar} agent={agent} run={{ ...publicRun, shown: hopsForConsoleTopology(showing), hops: hopsForConsoleTopology(hops) }} graph={consoleGraph} layoutProps={{ ...layoutRest, labId: "/a2a-lab/", onStartOver: clear, evidence }} details={(slot) => <div className="console-details"><div className="page-status"><VerifyMark id="a2a-lab" /></div>{renderDetails(slot, { run, hops: showing })}</div>} /></div>;
 
 }

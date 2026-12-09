@@ -9,7 +9,7 @@ vi.mock("./api", () => ({
 vi.mock("./components/PolicyGate", () => ({ default: () => <div data-testid="lab-details" /> }));
 vi.mock("./components/DiagramTab", () => ({ default: () => <div data-testid="full-diagram" /> }));
 import App from "./App.jsx";
-import { switchConsoleView, viewForHistoryState } from "./ConsoleHost.jsx";
+import { graphForConsoleTopology, hopsForConsoleTopology, switchConsoleView, viewForHistoryState } from "./ConsoleHost.jsx";
 import { getJson, exchangeOne, exchangeTwo, runTool, resetWorkspace } from "./api.js";
 
 const STORY = { vertical: "airlines", verticals: ["airlines"], intro: "intro", title: "A2A", talkTrack: [], tools: [],
@@ -50,10 +50,17 @@ describe("published ConsoleViews integration", () => {
     expect(document.querySelector("[data-ca-view='console']")).toBeTruthy();
     const header = document.querySelector("header.shell-bar--std");
     expect(document.querySelectorAll("header.shell-bar--std")).toHaveLength(1);
-    const summary = screen.getByTestId("a2a-header-summary");
+    const summary = document.querySelector(".console-summary");
     expect(header.compareDocumentPosition(summary) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(summary.compareDocumentPosition(document.querySelector(".console-intro")) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(document.querySelector(".console-summary")).toBeEmptyDOMElement();
+    expect(document.querySelector(".console-title").compareDocumentPosition(summary) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(document.querySelector(".console-intro__head").nextElementSibling).toBe(summary);
+    expect(summary.nextElementSibling).toHaveClass("console-journey");
+    expect(screen.getByTestId("a2a-header-summary")).toHaveTextContent("Token exchange preserves who is acting");
+    expect(summary.querySelector(".console-refusal")).toBeNull();
+    expect(document.querySelectorAll(".console-journey > li")).toHaveLength(4);
+    expect(document.querySelector(".a2a-console-host")).toHaveAttribute("data-empty", "true");
+    expect(getComputedStyle(document.querySelector(".a2a-console-host")).display).toBe("block");
+    expect(document.querySelector(".a2a-console-host").style.getPropertyValue("--console-reference-lane")).toBe("var(--sq-stroke-neutral, var(--lane-neutral))");
     expect(exchangeOne).not.toHaveBeenCalled();
     fireEvent.change(input, { target: { value: "not a preset" } });
     expect(exchangeOne).not.toHaveBeenCalled();
@@ -86,7 +93,7 @@ describe("published ConsoleViews integration", () => {
   it("draws A2A's complete neutral reference graph before the first run without starting one", async () => {
     render(<App />);
     expect(await screen.findByTestId("tp-node-user")).toHaveAttribute("data-state", "idle");
-    expect(await screen.findByTestId("tp-node-tool")).toHaveAttribute("data-state", "idle");
+    expect(await screen.findByTestId("tp-node-api")).toHaveAttribute("data-state", "idle");
     expect(screen.getByTestId("console-empty-run")).toHaveTextContent("Only the steps the run actually reports");
     // The adapter test covers neutral edge data; the real-browser check covers painted geometry.
     expect(screen.getByTestId("tokens-empty")).toHaveTextContent("Nothing is fabricated");
@@ -424,13 +431,48 @@ describe("published ConsoleViews integration", () => {
     expect(exchangeOne).toHaveBeenCalledTimes(1);
   });
 
+  it("rearranges only the phone supplied-graph geometry without changing actors or routes", () => {
+    const graph = {
+      nodes: ["user", "portal", "generalist", "gateway", "agent", "api", "idp", "registry", "idp2"].map((id, i) => ({ id, label: id, x: i * 190, y: i > 5 ? 145 : 0 })),
+      edges: [{ source: "user", target: "portal", hop: null }, { source: "api", target: "idp2", hop: null }],
+    };
+    const desktop = graphForConsoleTopology(graph, false);
+    const phone = graphForConsoleTopology(graph, true);
+    expect(phone.nodes.map((node) => node.id)).toEqual(desktop.nodes.map((node) => node.id));
+    expect(phone.edges).toEqual(desktop.edges);
+    expect(phone.nodes.every((node) => node.x === 0)).toBe(true);
+    expect(phone.nodes.map((node) => node.y)).toEqual([0, 130, 260, 520, 780, 1040, 390, 650, 910]);
+    expect(Math.max(...phone.nodes.map((node) => node.y))).toBe(1040);
+    const returnedOnly = graphForConsoleTopology({ nodes: graph.nodes.map(({ id, label }) => ({ id, label })), edges: graph.edges }, true, graph);
+    expect(returnedOnly.nodes.filter((node) => node.id === "agent")[0].y).toBe(780);
+    expect(returnedOnly.nodes.filter((node) => node.id === "generalist")[0].y).toBe(260);
+    expect(desktop.nodes).toEqual(graph.nodes);
+    expect(graphForConsoleTopology(null, true)).toBeNull();
+  });
+
+  it("applies the supplied actor aliases to returned route endpoints", () => {
+    const hops = [{ n: 1, from: "specialist", to: "gateway" }, { n: 3, from: "gateway", to: "registry" }, { n: 4, from: "gateway", to: "tool" }];
+    expect(hopsForConsoleTopology(hops)).toEqual([{ n: 1, from: "agent", to: "gateway" }, { n: 3, from: "gateway", to: "registry" }, { n: 4, from: "gateway", to: "api" }]);
+    expect(hops).toEqual([{ n: 1, from: "specialist", to: "gateway" }, { n: 3, from: "gateway", to: "registry" }, { n: 4, from: "gateway", to: "tool" }]);
+  });
+
   it("sizes the guide and empty diagram to their content instead of stretching them into blank rows", async () => {
     const { readFileSync } = await import("node:fs");
     const css = readFileSync("src/console-followup.css", "utf8");
-    expect(css).toMatch(/grid-template-rows:\s*auto auto minmax\(var\(--console-grid-min\), 1fr\)/);
-    expect(css).toMatch(/--console-grid-min:\s*270px/);
+    expect(css).toMatch(/main\.console-view \{[\s\S]*grid-template-rows:\s*auto auto minmax\(200px, 1fr\)/);
+    expect(css).toMatch(/main\.console-view \.console-intro \{ min-height: fit-content/);
+    expect(css).toMatch(/grid-template-areas: "intro intro" "summary summary" "guide guide" "journey journey"/);
+    expect(css).toMatch(/@media \(min-width: 601px\) and \(max-height: 700px\)/);
+    expect(css).toMatch(/--console-grid-min:\s*0px/);
+    expect(css).toMatch(/\.console-chat > \.ca-slot > \.work\.console-view \{[^}]*height: auto/);
+    expect(css).not.toMatch(/main\.console-view \.console-summary,\s*\n/);
     // A neutral supplied graph is content, not an empty zero-height grid row (real-browser regression).
-    expect(css).toMatch(/\[data-empty="true"\] \.console-diagram__canvas \{ height: 191px !important; min-height: 191px; grid-template-rows: auto minmax\(144px, 1fr\) auto; \}/);
+    expect(css).toMatch(/\[data-empty="true"\] main\.console-view \.console-diagram__canvas \{ height: 162px !important; min-height: 162px; grid-template-rows: auto minmax\(128px, 1fr\) auto; \}/);
+    expect(css).toMatch(/@media \(max-width: 600px\) \{[\s\S]*\[data-empty="true"\] main\.console-view \.console-diagram__canvas \{ height: 1170px !important; min-height: 1170px;/);
+    expect(css).toMatch(/@media \(max-width: 600px\) \{[\s\S]*main\.console-view \{ height: auto;/);
+    expect(css).toMatch(/@media \(max-width: 600px\) \{[\s\S]*grid-template-rows: auto auto auto;/);
+    expect(css).toMatch(/main\.console-view \.console-diagram__canvas \{ height: 1170px !important; min-height: 1170px;/);
+    expect(css).not.toMatch(/main\.console-view \.console-diagram__resize \{ display: none/);
     render(<App />);
     expect(await screen.findByTestId("turns")).toBeEmptyDOMElement();
     expect(document.querySelector('[data-empty="true"]')).toBeInTheDocument();

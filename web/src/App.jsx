@@ -238,7 +238,6 @@ function LoadedApp({ story, info, vertical, setVertical, graph, theme, setTheme,
   };
   return <div className={presenter ? "app--presenter" : undefined}>
     <ShellBar {...shellBar} />
-    <p className="a2a-header-summary intro" data-testid="a2a-header-summary">{A2A_CONSOLE_GUIDE.summary}</p>
     <ConsoleHost controller={guarded} story={story} mode={info.mode} shellBar={shellBar} onViewChange={onConsoleView} onStartOver={reset} onClear={clearConversation} graph={graph} onScenario={(id) => { if (!resettingRef.current) pickScenario(id); }} renderDetails={(slot, diagramRun) => <main className="page">
       <ReturnLink app="a2a-lab" />
       {slot}
