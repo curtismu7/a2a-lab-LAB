@@ -172,16 +172,40 @@ describe("published ConsoleViews integration", () => {
     link.remove();
   });
 
-  it("an unknown native scenario hash opens Details without executing a run", async () => {
+  it.each(["diagram", "talk"])("a scenario hash from %s opens Gate, not the previous tab", async (origin) => {
     render(<App />);
     await screen.findByTestId("composer-input");
+    fireEvent.click(screen.getByTestId(`nav-${origin}`));
+    expect(await screen.findByTestId(origin === "diagram" ? "full-diagram" : "talk-track")).toBeTruthy();
+    const link = document.createElement("a");
+    link.href = "#scenario-a2a-handoff";
+    link.textContent = `Authored scenario from ${origin}`;
+    document.body.appendChild(link);
+    fireEvent.click(link);
+    expect(await screen.findByTestId("lab-details")).toBeTruthy();
+    await waitFor(() => expect(screen.getByTestId("nav-gate")).toHaveAttribute("aria-current", "page"));
+    expect(screen.queryByTestId(origin === "diagram" ? "full-diagram" : "talk-track")).toBeNull();
+    expect(window.location.hash).not.toBe(`#${origin}`);
+    await waitFor(() => expect(runTool).toHaveBeenCalledTimes(1));
+    expect(exchangeOne).toHaveBeenCalledTimes(1);
+    link.remove();
+  });
+
+  it.each(["console", "diagram"])("an unknown native scenario hash from %s opens Gate without executing a run", async (origin) => {
+    render(<App />);
+    await screen.findByTestId("composer-input");
+    if (origin === "diagram") {
+      fireEvent.click(screen.getByTestId("nav-diagram"));
+      expect(await screen.findByTestId("full-diagram")).toBeTruthy();
+    }
     const link = document.createElement("a");
     link.href = "#scenario-not-a-scenario";
     link.textContent = "Unknown scenario";
     document.body.appendChild(link);
     fireEvent.click(link);
     expect(await screen.findByTestId("lab-details")).toBeTruthy();
-    await waitFor(() => expect(window.location.hash).toBe("#gate"));
+    await waitFor(() => expect(screen.getByTestId("nav-gate")).toHaveAttribute("aria-current", "page"));
+    expect(screen.queryByTestId("full-diagram")).toBeNull();
     expect(exchangeOne).not.toHaveBeenCalled();
     link.remove();
   });

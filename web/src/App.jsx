@@ -161,14 +161,18 @@ function LoadedApp({ story, info, vertical, setVertical, graph, theme, setTheme,
     // Mounting and ordinary Console/Details navigation never execute a request.
     select(route.scenario ? "gate" : route.tab);
   }, [select]);
-  const { tab, selectTab, publishRoute } = usePageTabs({ pages: TABS, initialTab: "gate", onSelect: select });
+  const activeTab = useRef("gate");
+  const { tab, selectTab, publishRoute } = usePageTabs({ pages: TABS, initialTab: "gate", onSelect: select, onRoute: (route) => { activeTab.current = route.tab; } });
+  activeTab.current = tab;
   const onConsoleView = useCallback((view, extra) => {
     publishView(view);
     setKitExtra(extra);
-    // Preserve Diagram or Talk track instead of forcing Gate on a kit round trip.
+    // Preserve Diagram or Talk track on an ordinary round trip. A native route updates the
+    // ref synchronously, before this kit effect can publish with the previous render's callback.
     const previous = window.history.state?.a2aTab;
     const restore = TABS.some((item) => item.id === previous && item.id !== "console") ? previous : "gate";
-    const destination = view === "console" ? "console" : tab !== "console" ? tab : restore;
+    const current = activeTab.current;
+    const destination = view === "console" ? "console" : current !== "console" ? current : restore;
     if (view === "details") publishRoute({ tab: restore, scenario: null });
     const outgoing = selectTab(destination);
     // The Console entry remembers the Details tab that it came from.
