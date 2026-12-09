@@ -155,6 +155,37 @@ describe("published ConsoleViews integration", () => {
     expect(window.location.hash).toBe("#diagram");
   });
 
+  it("a native authored scenario hash opens Gate Details and runs exactly once", async () => {
+    sessionStorage.setItem("a2a-authored-scenario", "a2a-handoff");
+    render(<App />);
+    await screen.findByTestId("composer-input");
+    const link = document.createElement("a");
+    link.href = "#scenario-a2a-handoff";
+    link.textContent = "Authored scenario";
+    document.body.appendChild(link);
+    fireEvent.click(link);
+    expect(await screen.findByTestId("lab-details")).toBeTruthy();
+    expect(screen.getByTestId("nav-gate")).toHaveAttribute("aria-current", "page");
+    await waitFor(() => expect(runTool).toHaveBeenCalledTimes(1));
+    expect(exchangeOne).toHaveBeenCalledTimes(1);
+    expect(screen.getByTestId("turn-answer-text").textContent).toContain("PERMITTED");
+    link.remove();
+  });
+
+  it("an unknown native scenario hash opens Details without executing a run", async () => {
+    render(<App />);
+    await screen.findByTestId("composer-input");
+    const link = document.createElement("a");
+    link.href = "#scenario-not-a-scenario";
+    link.textContent = "Unknown scenario";
+    document.body.appendChild(link);
+    fireEvent.click(link);
+    expect(await screen.findByTestId("lab-details")).toBeTruthy();
+    await waitFor(() => expect(window.location.hash).toBe("#gate"));
+    expect(exchangeOne).not.toHaveBeenCalled();
+    link.remove();
+  });
+
   it("a preset fills, immediately submits one run, and carries its returned evidence into Details", async () => {
     render(<App />);
     const preset = await screen.findByTestId("console-prompt-a2a-handoff");

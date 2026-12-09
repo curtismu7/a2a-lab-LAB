@@ -157,7 +157,9 @@ function LoadedApp({ story, info, vertical, setVertical, graph, theme, setTheme,
   }, []);
   const selectFromHistory = useCallback(() => {
     const route = tabForHistoryState(window.history.state, window.location.hash, TABS);
-    if (!route.scenario) select(route.tab);
+    // A native scenario destination opens Details while the scenario listener owns execution.
+    // Mounting and ordinary Console/Details navigation never execute a request.
+    select(route.scenario ? "gate" : route.tab);
   }, [select]);
   const { tab, selectTab, publishRoute } = usePageTabs({ pages: TABS, initialTab: "gate", onSelect: select });
   const onConsoleView = useCallback((view, extra) => {
