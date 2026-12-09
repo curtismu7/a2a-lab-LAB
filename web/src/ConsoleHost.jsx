@@ -6,11 +6,10 @@ import useRevealedHops from "./agent-run/useRevealedHops.js";
 import useChatResume from "./agent-run/useChatResume.js";
 import { nowOf } from "./agent-run/nowLine.js";
 import { governanceOf } from "./agent-run/governance.js";
-import { adaptHops, diagramForConsole, explainApiCall, findScenario, promptsFor, replyFor, scenarioForPrompt, unmatchedReply } from "./consoleAdapter.js";
-import ConsolePreviewDiagram from "./ConsolePreviewDiagram.jsx";
+import { adaptHops, diagramForConsole, diagramReferenceForConsole, explainApiCall, findScenario, promptsFor, replyFor, scenarioForPrompt, unmatchedReply } from "./consoleAdapter.js";
 import Json from "./components/JsonPane.jsx";
 import VerifyMark from "./components/VerifyMark.jsx";
-import { A2A_CONSOLE_GUIDE } from "./consoleGuide.js";
+import { A2A_CONSOLE_GUIDE, guideForConsole } from "./consoleGuide.jsx";
 
 export function openDetailsView({ mount = false } = {}) {
   if (startConsoleViewOf("/a2a-lab/", "console") === "details") return;
@@ -44,10 +43,11 @@ export default function ConsoleHost({ controller, story, mode, shellBar, onViewC
   const [history, setHistory] = useState([]);
   const [draft, setDraft] = useState("");
   const [selected, setSelected] = useState(null);
+  const intro = guideForConsole(A2A_CONSOLE_GUIDE);
   const active = useRef(null);
   const serial = useRef(0);
   const hops = useMemo(() => adaptHops(run?.hops || [], run || {}, mode, tokens), [run, mode, tokens]);
-  const consoleGraph = useMemo(() => diagramForConsole(graph, hops), [graph, hops]);
+  const consoleGraph = useMemo(() => hops.length ? diagramForConsole(graph, hops) : diagramReferenceForConsole(graph), [graph, hops]);
   const [runKey, setRunKey] = useState(`${mode}:empty`);
   const publishedRun = useRef(null);
   const publication = useRef(0);
@@ -137,6 +137,6 @@ export default function ConsoleHost({ controller, story, mode, shellBar, onViewC
   const publicRun = { hops, shown: showing, live, selected, onSelect: setSelected, runKey, JsonView: Json, mode };
   const flowControls = { revealed: live.revealed, total: live.total, playing: live.playing, held: live.held, speed: live.speed, toggle: live.toggle, replay: live.replay, stepBack: live.stepBack, stepForward: live.stepForward, setSpeed: live.setSpeed };
   const evidence = <EvidenceColumn hops={hops} shown={showing} started={Boolean(run)} selected={selected} onSelect={setSelected} labId="/a2a-lab/" runKey={runKey} JsonView={Json} onReplay={live.replay} onSkip={live.skip} saveTurns={turns.slice(-1)} working={busy} decision={run ? { outcome: run.error ? "ERROR" : run.decision || (run.stage === "exchange1" ? "EXCHANGE COMPLETE" : "IN PROGRESS"), text: run.error ? run.fail : run.reason } : null} flowControls={flowControls} />;
-  return <div data-empty={!hops.length} style={{ display: "contents" }}><ConsoleViews labId="/a2a-lab/" externalHeader onViewChange={publishView} intro={A2A_CONSOLE_GUIDE} prompts={promptsFor(story)} usedPrompts={history} busy={busy} onFill={setDraft} onAsk={ask} shellBar={shellBar} agent={agent} run={publicRun} graph={consoleGraph} layoutProps={{ ...layoutRest, labId: "/a2a-lab/", onStartOver: clear, evidence }} details={(slot) => <div className="console-details"><div className="page-status"><VerifyMark id="a2a-lab" /></div>{renderDetails(slot, { run, hops: showing })}</div>} /><ConsolePreviewDiagram graph={graph} empty={!hops.length} /></div>;
+  return <div data-empty={!hops.length} style={{ display: "contents" }}><ConsoleViews labId="/a2a-lab/" externalHeader onViewChange={publishView} intro={intro} prompts={promptsFor(story)} usedPrompts={history} busy={busy} onFill={setDraft} onAsk={ask} shellBar={shellBar} agent={agent} run={publicRun} graph={consoleGraph} layoutProps={{ ...layoutRest, labId: "/a2a-lab/", onStartOver: clear, evidence }} details={(slot) => <div className="console-details"><div className="page-status"><VerifyMark id="a2a-lab" /></div>{renderDetails(slot, { run, hops: showing })}</div>} /></div>;
 
 }

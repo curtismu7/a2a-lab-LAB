@@ -1,3 +1,22 @@
+import { useEffect, useState } from "react";
+
+export function guideForConsole(guide) {
+  const [phone, setPhone] = useState(() => window.matchMedia("(max-width: 600px)").matches);
+  const [open, setOpen] = useState([]);
+  useEffect(() => {
+    const media = window.matchMedia("(max-width: 600px)");
+    const changed = () => setPhone(media.matches);
+    media.addEventListener("change", changed);
+    return () => media.removeEventListener("change", changed);
+  }, []);
+  if (!phone) return guide;
+  return { ...guide, steps: guide.steps.map((step, i) => ({
+    ...step,
+    label: <button type="button" className="console-step-toggle" aria-expanded={open.includes(i)} aria-controls={`console-step-${i}`} onClick={() => setOpen((old) => old.includes(i) ? old.filter((n) => n !== i) : [...old, i])}>{step.label}</button>,
+    text: <span className="console-step-copy" id={`console-step-${i}`} hidden={!open.includes(i)}>{step.text}</span>,
+  })) };
+}
+
 // A2A's teaching layer for the shared Console. These inert mock examples never stand in for run evidence.
 export const A2A_CONSOLE_GUIDE = {
   title: "Delegated agent calls",

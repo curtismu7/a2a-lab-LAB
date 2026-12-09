@@ -17,12 +17,11 @@ export const findScenario = (story, id) => story?.scenarios?.find((scenario) => 
 // Only the run supplies evidence edges. The complete request map remains the diagram-studio reference map.
 const ACTOR = { agent: ["Agent", "agent"], idp: ["Identity provider", "idp"], upstream: ["Upstream service", "api"], gateway: ["Gateway", "gateway"], registry: ["Agent registry", "registry"], tool: ["Tool", "api"], specialist: ["Specialist agent", "agent"] };
 export function diagramReferenceForConsole(pattern) {
-  if (!pattern?.nodes?.length) return { graph: null, hops: [] };
-  const edges = (pattern.steps || []).map((edge, i) => ({ id: `h${i + 1}`, source: edge.from, target: edge.to, label: edge.label, hop: null }));
+  if (!pattern?.nodes?.length) return null;
+  const routes = pattern.edges || pattern.steps || [];
+  const edges = routes.map((edge, i) => ({ id: `h${i + 1}`, source: edge.from || edge.source, target: edge.to || edge.target, hop: null }));
   return {
-    graph: { nodes: pattern.nodes.map(({ kind, ...node }) => ({ ...node, group: kind })), edges },
-    // The reference is deliberately unrevealed: it describes the flow, not evidence from a run.
-    hops: edges.map((edge, i) => ({ n: i + 1, from: edge.source, to: edge.target, label: edge.label, title: edge.label })),
+    nodes: pattern.nodes.map(({ kind, x, y, ...node }) => ({ ...node, group: kind })), edges,
   };
 }
 

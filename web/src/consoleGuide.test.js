@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { A2A_CONSOLE_GUIDE } from "./consoleGuide.js";
+import { A2A_CONSOLE_GUIDE } from "./consoleGuide.jsx";
 
 describe("A2A Console teaching data", () => {
   it("auto-submits a filled preset, teaches four steps and documents reserved-host API examples", () => {

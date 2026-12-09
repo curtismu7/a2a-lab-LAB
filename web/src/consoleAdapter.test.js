@@ -32,11 +32,11 @@ describe("lab adapter into the published evidence kit", () => {
   });
 
   it("maps the server reference flow without inventing run evidence", () => {
-    const reference = diagramReferenceForConsole({ nodes: [{ id: "generalist", kind: "actor", sub: ["Hands off"] }, { id: "idp", kind: "resource" }], steps: [{ from: "generalist", to: "idp", label: "Token exchange #1" }] });
-    expect(reference.graph.nodes[0]).toMatchObject({ id: "generalist", group: "actor", sub: ["Hands off"] });
-    expect(reference.graph.edges).toEqual([{ id: "h1", source: "generalist", target: "idp", label: "Token exchange #1", hop: null }]);
-    expect(reference.hops).toEqual([{ n: 1, from: "generalist", to: "idp", label: "Token exchange #1", title: "Token exchange #1" }]);
-    expect(diagramReferenceForConsole(null)).toEqual({ graph: null, hops: [] });
+    const reference = diagramReferenceForConsole({ nodes: [{ id: "generalist", kind: "actor", sub: ["Hands off"], x: 0, y: 0 }, { id: "idp", kind: "resource" }], steps: [{ from: "generalist", to: "idp", label: "Token exchange #1" }] });
+    expect(reference.nodes[0]).toMatchObject({ id: "generalist", group: "actor", sub: ["Hands off"] });
+    expect(reference.nodes.map((node) => [node.x, node.y])).toEqual([[undefined, undefined], [undefined, undefined]]);
+    expect(reference.edges).toEqual([{ id: "h1", source: "generalist", target: "idp", hop: null }]);
+    expect(diagramReferenceForConsole(null)).toBeNull();
   });
 
   it("distinguishes a returned no-bearer protocol refusal from an operational failure", () => {

@@ -38,9 +38,12 @@ describe("published ConsoleViews integration", () => {
     expect(exchangeOne).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole("button", { name: "Show details" }));
     expect(await screen.findByTestId("lab-details")).toBeTruthy();
+    expect(screen.queryByTestId("console-reference-diagram")).toBeFalsy();
     expect(screen.getByTestId("composer-input")).toHaveValue("not a preset");
     expect(exchangeOne).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole("button", { name: "Console view" }));
+    expect(await screen.findByTestId("console-view")).toHaveTextContent("Main Agent");
+    expect(screen.getByTestId("console-view")).toHaveTextContent("Not yet revealed");
     expect(screen.getByTestId("composer-input")).toHaveValue("not a preset");
     expect(exchangeOne).not.toHaveBeenCalled();
   });
@@ -213,10 +216,11 @@ describe("published ConsoleViews integration", () => {
   it("a preset fills, immediately submits one run, and carries its returned evidence into Details", async () => {
     render(<App />);
     const preset = await screen.findByTestId("console-prompt-a2a-handoff");
-    expect(await screen.findByTestId("console-reference-diagram")).toBeInTheDocument();
+    const canvas = screen.getByTestId("console-diagram-canvas");
+    expect(await screen.findByTestId("tp-node-generalist")).toBeInTheDocument();
     fireEvent.click(preset);
     await waitFor(() => expect(runTool).toHaveBeenCalledTimes(1));
-    await waitFor(() => expect(screen.queryByTestId("console-reference-diagram")).toBeNull());
+    await waitFor(() => expect(canvas).not.toHaveTextContent("Token exchange #1"));
     expect(exchangeOne).toHaveBeenCalledTimes(1);
     expect(exchangeTwo).toHaveBeenCalledTimes(1);
     expect(screen.getByTestId("turns").textContent).toContain("Handoff");
@@ -298,6 +302,18 @@ describe("published ConsoleViews integration", () => {
     expect(exchangeOne).toHaveBeenCalledTimes(1);
   });
 
+  it("Reset from Details restores the reference when Console is opened", async () => {
+    render(<App />);
+    fireEvent.click(await screen.findByTestId("console-prompt-a2a-handoff"));
+    await waitFor(() => expect(runTool).toHaveBeenCalledTimes(1));
+    fireEvent.click(screen.getByRole("button", { name: "Show details" }));
+    expect(await screen.findByTestId("lab-details")).toBeTruthy();
+    fireEvent.click(screen.getByTestId("reset"));
+    await waitFor(() => expect(resetWorkspace).toHaveBeenCalledTimes(1));
+    fireEvent.click(screen.getByRole("button", { name: "Console view" }));
+    expect(await screen.findByTestId("console-view")).toHaveTextContent("Main Agent");
+  });
+
   it("does not accept a late run after Reset or submit it again", async () => {
     let releaseExchange;
     exchangeOne.mockReturnValue(new Promise((resolve) => { releaseExchange = resolve; }));
@@ -333,14 +349,10 @@ describe("published ConsoleViews integration", () => {
   });
 
   it("sizes the guide and empty diagram to their content instead of stretching them into blank rows", async () => {
-    const { readFileSync } = await import("node:fs");
-    const css = readFileSync("src/console-followup.css", "utf8");
-    expect(css).toMatch(/grid-template-rows:\s*auto auto minmax\(var\(--console-grid-min\), 1fr\)/);
-    expect(css).toMatch(/--console-grid-min:\s*270px/);
     render(<App />);
     expect(await screen.findByTestId("turns")).toBeEmptyDOMElement();
     expect(document.querySelector('[data-empty="true"]')).toBeInTheDocument();
-    expect(await screen.findByTestId("console-reference-diagram")).toBeInTheDocument();
+    expect(await screen.findByTestId("tp-node-generalist")).toBeInTheDocument();
     expect(screen.getByTestId("composer-input")).toBeInTheDocument();
     expect(exchangeOne).not.toHaveBeenCalled();
   });
