@@ -60,7 +60,7 @@
 }
 .console-intro { min-height: 0; }
 .console-diagram { position: relative; min-height: 0; overflow: auto; }
-[data-empty="true"] .console-diagram__canvas { height: auto !important; min-height: 0; }
+[data-empty="true"] .console-diagram__canvas { height: 191px !important; min-height: 191px; grid-template-rows: auto minmax(144px, 1fr) auto; }
 [data-empty="true"] .console-diagram__resize { display: none; }
 .console-diagram [data-testid="console-empty-run"] { margin: 0; padding: 8px 0 0; }
 .console-diagram__canvas { min-height: 60px; }

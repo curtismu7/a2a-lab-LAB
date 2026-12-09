@@ -429,6 +429,8 @@ describe("published ConsoleViews integration", () => {
     const css = readFileSync("src/console-followup.css", "utf8");
     expect(css).toMatch(/grid-template-rows:\s*auto auto minmax\(var\(--console-grid-min\), 1fr\)/);
     expect(css).toMatch(/--console-grid-min:\s*270px/);
+    // A neutral supplied graph is content, not an empty zero-height grid row (real-browser regression).
+    expect(css).toMatch(/\[data-empty="true"\] \.console-diagram__canvas \{ height: 191px !important; min-height: 191px; grid-template-rows: auto minmax\(144px, 1fr\) auto; \}/);
     render(<App />);
     expect(await screen.findByTestId("turns")).toBeEmptyDOMElement();
     expect(document.querySelector('[data-empty="true"]')).toBeInTheDocument();
