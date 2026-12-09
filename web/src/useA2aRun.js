@@ -49,6 +49,7 @@ export default function useA2aRun({ story, mode = "mock", resetSignal = 0, reque
       ? state.current.tokens.filter((item) => item.number <= only - 1).flatMap((item) => item.hops || [])
       : [];
     let issued = only > 1 ? state.current.tokens : [];
+    if (only === 1) issued = [];
     let one = null; let two = null; let protocolHops = [];
     const hopsOf = () => [...previous, ...(one?.hops || []), ...(two?.hops || [])];
     const fail = (body, fallback, prior = []) => {
@@ -120,8 +121,9 @@ export default function useA2aRun({ story, mode = "mock", resetSignal = 0, reque
   }, [story.scenarios, execute]);
   const runManual = useCallback((stage, values) => execute(values, stage, "manual"), [execute]);
   const select = useCallback((id) => {
-    if (working.current || state.current.selectedId === id || !story.scenarios.some((scenario) => scenario.id === id)) return null;
+    if (working.current || !story.scenarios.some((scenario) => scenario.id === id)) return null;
     setSelectedId(id);
+    state.current = { ...state.current, selectedId: id };
     return execute(story.scenarios.find((scenario) => scenario.id === id), null, "select");
   }, [execute, story.scenarios]);
   useEffect(() => {

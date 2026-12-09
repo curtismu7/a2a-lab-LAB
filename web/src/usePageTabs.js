@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
-// Lab-specific page tabs live below Console/Details navigation. This hook owns only the hash:
-// scenario execution and a Console view transition remain the mounted host's responsibility.
+// Lab-specific page tabs live below Console/Details navigation. Scenario execution and the
+// Console view transition remain the mounted host's responsibility; each selection is a history destination.
 export function pageRoute(hash, pages = []) {
   const value = String(hash || "").replace(/^#/, "");
   const scenario = /^scenario-([a-z0-9-]{1,40})$/.exec(value);
@@ -35,11 +35,15 @@ export default function usePageTabs({ pages, initialTab = "gate", onRoute, onSel
   const selectTab = useCallback((id) => {
     const current = latest.current;
     if (!current.pages.some((p) => p.id === id)) return;
+    const changed = window.location.hash !== `#${id}`;
     setTab(id);
     try {
       const u = new URL(window.location.href);
       u.hash = id;
-      window.history.replaceState(window.history.state, "", `${u.pathname}${u.search}${u.hash}`);
+      const state = { ...window.history.state, consoleView: id === "console" ? "console" : "details" };
+      // A kit view switch can precede this lab callback; reconcile its hash in this destination entry.
+      if (changed) window.history.pushState(state, "", `${u.pathname}${u.search}${u.hash}`);
+      else window.history.replaceState(state, "", `${u.pathname}${u.search}${u.hash}`);
     } catch { /* an embedded DOM without history still has its in-memory tab */ }
     current.onSelect?.(id);
   }, []);

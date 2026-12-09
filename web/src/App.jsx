@@ -7,7 +7,7 @@ import HelpDialog from "./help-dialog/HelpDialog";
 import { HELP_SECTIONS } from "./helpContent";
 import ShellBar from "./top-menu/ShellBar.jsx";
 import { applyFontSize } from "./top-menu/TopMenu.jsx";
-import ConsoleHost, { openDetailsView } from "./ConsoleHost.jsx";
+import ConsoleHost, { openConsoleView, openDetailsView } from "./ConsoleHost.jsx";
 import { startConsoleViewOf } from "./agent-run/ConsoleViews.jsx";
 import usePageTabs, { pageRoute } from "./usePageTabs.js";
 import useA2aRun from "./useA2aRun.js";
@@ -152,9 +152,15 @@ function LoadedApp({ story, info, vertical, setVertical, graph, theme, setTheme,
   }, [controller.select, controller.selectedId]);
   const select = useCallback((id) => {
     setRequested(null);
-    if (id !== "console" && consoleViewRef.current === "console") openDetailsView();
+    const next = id === "console" ? "console" : "details";
+    if (next !== consoleViewRef.current) openConsoleView(next);
+    // Neither destination executes a run; Back/Forward follows the same mounted kit switch.
   }, []);
   const { tab, selectTab } = usePageTabs({ pages: TABS, initialTab: "gate", onSelect: select });
+  useEffect(() => {
+    // ConsoleViews publishes its committed view in an effect; never update App during that child's render.
+    if (location.hash === "#console" && consoleView === "details") selectTab("gate");
+  }, [consoleView, selectTab]);
   const currentTab = tab === "console" ? "gate" : tab;
   const pickScenario = useCallback((id) => {
     try { sessionStorage.setItem(AUTHORED_SCENARIO, id); window.history.replaceState(window.history.state, "", `#scenario-${id}`); } catch { /* embedded page */ }

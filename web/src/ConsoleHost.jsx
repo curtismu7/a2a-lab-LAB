@@ -14,49 +14,60 @@ import { A2A_CONSOLE_GUIDE } from "./consoleGuide.js";
 export function openDetailsView({ mount = false } = {}) {
   if (startConsoleViewOf("/a2a-lab/", "console") === "details") return;
   if (!mount) {
-    // Enter Details through the kit's own control: its mounted hook owns the view and the agent portal.
-    const control = document.querySelector('[data-testid="extra-view-switch"]');
-    if (control) { control.click(); return; }
+    openConsoleView("details");
+    return;
   }
   try { sessionStorage.setItem(consoleViewKey("/a2a-lab/"), JSON.stringify("details")); } catch { /* no storage */ }
 }
 
-// A Console history entry is explicit; ordinary lab hashes and direct scenario links belong to Details.
-export function viewForHistoryState(state) {
+export function openConsoleView(view = "console") {
+  // The mounted kit switch owns the view and persistent agent portal; App supplies the destination history entry.
+  const control = document.querySelector('[data-testid="extra-view-switch"]');
+  if (control && ((view === "console" && control.textContent === "Console view") || (view === "details" && control.textContent === "Show details"))) control.click();
+}
+
+// The hash and explicit history state agree on in-app destinations. Direct ordinary hashes show Details.
+export function viewForHistoryState(state, hash = "") {
+  if (hash === "#console") return "console";
   return ["console", "classic", "details"].includes(state?.consoleView) ? state.consoleView : "details";
 }
-
-export function historyEventTarget(event) {
-  return event.type === "hashchange" ? event.source : event.target;
-}
-
 /** App owns the engine; this mounted host projects its current run into the shared Console, never a second runner. */
 export default function ConsoleHost({ controller, story, mode, shellBar, onViewChange, onStartOver, onClear, onScenario, renderDetails, graph }) {
   const { run, tokens, busy, selectedId, runScenario } = controller;
-  // The published external-header callback supplies navigation; retain its committed view
-  // so a stale event cannot move an open Console to Details before the callback has committed.
-  const viewRef = useRef(startConsoleViewOf("/a2a-lab/", "console"));
+  // The published kit keeps its committed view in session storage; the host adds no second view state.
+  const latest = useRef({ busy, controller });
+  latest.current = { busy, controller };
   const publishView = useCallback((view, extra) => {
-    viewRef.current = view;
+    if (view === "console" && window.location.hash !== "#console") {
+      const url = new URL(window.location.href);
+      url.hash = "console";
+      window.history.pushState({ ...window.history.state, consoleView: view }, "", `${url.pathname}${url.search}${url.hash}`);
+    }
     onViewChange?.(view, extra);
   }, [onViewChange]);
   const [, refreshView] = useState(0);
   useEffect(() => {
-    // Back restores the existing kit state. A fresh/pasted ordinary hash still enters Details.
+    if (!window.history.state?.consoleView) {
+      window.history.replaceState({ ...window.history.state, consoleView: startConsoleViewOf("/a2a-lab/", "console") }, "", window.location.href);
+    }
+    // Back/Forward restores the existing kit state. Fresh ordinary hashes still show Details.
     const on = (event) => {
+      // HashChangeEvent has no reliable state in all browsers; popstate carries the destination entry.
+      if (event.type !== "popstate") return;
+      const { busy: currentBusy, controller: currentController } = latest.current;
       // A busy or resetting scenario navigation is rejected by App; do not independently turn it into Details.
-      if (busy || controller.locked?.() || controller.working.current) return;
-      if (event.type === "hashchange" && event.state?.consoleView) return;
-      if (viewForHistoryState(event.state) === "details" && viewRef.current === "console") openDetailsView();
+      if (currentBusy || currentController.locked?.() || currentController.working.current) return;
+      const next = viewForHistoryState(event.state, window.location.hash);
+      if (next !== startConsoleViewOf("/a2a-lab/", "console")) {
+        const control = document.querySelector('[data-testid="extra-view-switch"]');
+        if (control) control.click();
+        else if (next === "details") openDetailsView({ mount: true });
+      }
       refreshView((n) => n + 1);
     };
     window.addEventListener("popstate", on);
-    window.addEventListener("hashchange", on);
-    return () => {
-      window.removeEventListener("popstate", on);
-      window.removeEventListener("hashchange", on);
-    };
-  }, [busy, controller.locked, controller.working]);
+    return () => window.removeEventListener("popstate", on);
+  }, []);
   const [turns, setTurns] = useState([]);
   const [history, setHistory] = useState([]);
   const [draft, setDraft] = useState("");

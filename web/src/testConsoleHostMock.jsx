@@ -2,7 +2,9 @@
 // App owns the one external ShellBar; the real kit integration is exercised in console.app.test.jsx.
 
 export function openDetailsView() {}
-export function viewForHistoryState(state) {
+export function openConsoleView() {}
+export function viewForHistoryState(state, hash = "") {
+  if (hash === "#console") return "console";
   return ["console", "classic", "details"].includes(state?.consoleView) ? state.consoleView : "details";
 }
 

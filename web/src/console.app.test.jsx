@@ -45,6 +45,36 @@ describe("published ConsoleViews integration", () => {
     expect(exchangeOne).not.toHaveBeenCalled();
   });
 
+  it("the Agent console navigation and Back restore views and the preserved draft", async () => {
+    render(<App />);
+    const input = await screen.findByTestId("composer-input");
+    fireEvent.change(input, { target: { value: "preserved draft" } });
+    fireEvent.click(document.querySelector('[data-testid="nav-gate"]'));
+    expect(await screen.findByTestId("lab-details")).toBeTruthy();
+    expect(window.location.hash).toBe("#gate");
+    fireEvent.click(document.querySelector('[data-testid="nav-console"]'));
+    expect(await screen.findByTestId("console-view")).toBeTruthy();
+    expect(screen.getByTestId("composer-input")).toHaveValue("preserved draft");
+    expect(window.location.hash).toBe("#console");
+    fireEvent.click(await screen.findByTestId("extra-view-switch"));
+    expect(await screen.findByTestId("lab-details")).toBeTruthy();
+    expect(window.location.hash).toBe("#gate");
+    fireEvent.click(await screen.findByTestId("extra-view-switch"));
+    expect(await screen.findByTestId("console-view")).toBeTruthy();
+    await waitFor(() => expect(window.location.hash).toBe("#console"));
+    window.history.back();
+    await waitFor(() => expect(window.location.hash).toBe("#gate"));
+    expect(await screen.findByTestId("lab-details")).toBeTruthy();
+    window.history.back();
+    await waitFor(() => expect(window.location.hash).toBe("#console"));
+    expect(await screen.findByTestId("console-view")).toBeTruthy();
+    expect(screen.getByTestId("composer-input")).toHaveValue("preserved draft");
+    window.history.forward();
+    await waitFor(() => expect(window.location.hash).toBe("#gate"));
+    expect(await screen.findByTestId("lab-details")).toBeTruthy();
+    expect(exchangeOne).not.toHaveBeenCalled();
+  });
+
   it("a preset fills, immediately submits one run, and carries its returned evidence into Details", async () => {
     render(<App />);
     const preset = await screen.findByTestId("console-prompt-a2a-handoff");
