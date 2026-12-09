@@ -431,7 +431,7 @@ describe("published ConsoleViews integration", () => {
     expect(exchangeOne).toHaveBeenCalledTimes(1);
   });
 
-  it("rearranges only the phone supplied-graph geometry without changing actors or routes", () => {
+  it("rearranges only the compact supplied-graph geometry without changing actors or routes", () => {
     const graph = {
       nodes: ["user", "portal", "generalist", "gateway", "agent", "api", "idp", "registry", "idp2"].map((id, i) => ({ id, label: id, x: i * 190, y: i > 5 ? 145 : 0 })),
       edges: [{ source: "user", target: "portal", hop: null }, { source: "api", target: "idp2", hop: null }],
@@ -440,12 +440,16 @@ describe("published ConsoleViews integration", () => {
     const phone = graphForConsoleTopology(graph, true);
     expect(phone.nodes.map((node) => node.id)).toEqual(desktop.nodes.map((node) => node.id));
     expect(phone.edges).toEqual(desktop.edges);
-    expect(phone.nodes.map((node) => node.x)).toEqual([0, 160, 0, 160, 0, 0, 150, 0, 140]);
-    expect(phone.nodes.map((node) => node.y)).toEqual([0, 0, 100, 200, 300, 400, 100, 200, 300]);
-    expect(Math.max(...phone.nodes.map((node) => node.y))).toBe(400);
+    expect(Object.fromEntries(phone.nodes.map((node) => [node.id, { x: node.x, y: node.y }]))).toEqual({
+      user: { x: 0, y: 0 }, portal: { x: 100.5, y: 0 }, generalist: { x: 201, y: 0 },
+      idp: { x: 0, y: 70 }, gateway: { x: 100.5, y: 70 }, registry: { x: 201, y: 70 },
+      agent: { x: 0, y: 140 }, idp2: { x: 100.5, y: 140 }, api: { x: 201, y: 140 },
+    });
+    expect(Math.max(...phone.nodes.map((node) => node.y))).toBe(140);
     const returnedOnly = graphForConsoleTopology({ nodes: graph.nodes.map(({ id, label }) => ({ id, label })), edges: graph.edges }, true, graph);
-    expect(returnedOnly.nodes.filter((node) => node.id === "agent")[0]).toMatchObject({ x: 0, y: 300 });
-    expect(returnedOnly.nodes.filter((node) => node.id === "generalist")[0]).toMatchObject({ x: 0, y: 100 });
+    expect(returnedOnly.nodes.filter((node) => node.id === "agent")[0]).toMatchObject({ x: 0, y: 140 });
+    expect(returnedOnly.nodes.filter((node) => node.id === "generalist")[0]).toMatchObject({ x: 201, y: 0 });
+    expect(phone.nodes.filter((node) => ["idp", "idp2", "registry"].includes(node.id)).map((node) => node.label)).toEqual(["Identity #1", "Registry", "Identity #2"]);
     expect(desktop.nodes).toEqual(graph.nodes);
     expect(graphForConsoleTopology(null, true)).toBeNull();
   });
@@ -473,8 +477,24 @@ describe("published ConsoleViews integration", () => {
     expect(css).toMatch(/main\.console-view \.console-diagram__canvas \{ min-height: 60px;/);
     expect(css).toMatch(/\[data-empty="true"\] main\.console-view \.console-diagram__canvas \{ min-height: 60px; grid-template-rows: auto minmax\(226px, 1fr\) auto; overflow-y: auto;/);
     expect(css).toMatch(/:not\(:has\(\.console-empty\)\) \{ min-height: 60px; grid-template-rows: auto minmax\(206px, 1fr\); overflow-y: auto;/);
-    expect(css).toMatch(/@media \(max-width: 600px\) \{[\s\S]*main\.console-view \.console-diagram__canvas \{ min-height: 60px; grid-template-rows: auto minmax\(460px, 1fr\) auto; overflow-y: auto;/);
-    expect(css).toMatch(/@media \(max-width: 600px\) \{[\s\S]*main\.console-view \.console-diagram \.tp-canvas \{ min-height: 460px;/);
+    // Keep every readable actor inside at tablet width, and Chat usable above three evidence columns.
+    const tabletLayout = css.slice(css.lastIndexOf("@media (min-width: 601px) and (max-width: 1100px)"), css.lastIndexOf("@media (max-width: 600px)"));
+    expect(tabletLayout).toMatch(/\.console-view \.console-chat \{ grid-column: 1 \/ -1; grid-row: 1; height: 220px; min-height: 220px; \}/);
+    expect(tabletLayout).not.toMatch(/grid-template-columns: clamp\(/);
+    // Bounded supplied-graph fitting is supplier-owned. Local 460px overrides enlarge the
+    // inner canvas without fitting its actors, so names looked large but escaped the diagram.
+    expect(css).not.toMatch(/main\.console-view \.console-diagram__canvas[^\n]*minmax\(460px/);
+    expect(css).not.toMatch(/main\.console-view \.console-diagram \.tp-canvas \{ min-height: 460px;/);
+    expect(css).toMatch(/main\.console-view \.console-diagram \.tp-node\[data-console="true"\] \{ width: 97px; min-width: 97px;/);
+    expect(css).toMatch(/main\.console-view \.console-flow-legend \{ right: -104px;/);
+    expect(css).not.toMatch(/\.tp-node__name[^}]*text-overflow: ellipsis/);
+    expect(css).not.toMatch(/main\.console-view \.console-grid \{ order: 2;/);
+    // Details keeps the kit's docked width on its supplied wrapper; otherwise a
+    // 1482px flex child leaves a 26px evidence column and its own scroller escapes.
+    expect(css).toMatch(/\.work\[data-agent-sized\] \.console-agent--standard\[data-flow="details"\][^\n]*\{ flex: 0 0 var\(--agent-w\);/);
+    expect(css).toMatch(/\.work \.sq-scroll \{ min-width: 0; \}/);
+    // An empty list or hidden starter must not retain a padded phone scroller over the dock.
+    expect(css).toMatch(/@media \(max-width: 600px\) \{[\s\S]*\.console-view \[data-flow="console"\] \.agentcol__body:has\(\.starters\),\n  \.console-view \[data-flow="console"\] \.agentcol__body:has\(\.turns:empty\) \{ display: none; \}/);
     expect(css).not.toMatch(/main\.console-view \.console-diagram__resize \{ display: none/);
     render(<App />);
     expect(await screen.findByTestId("turns")).toBeEmptyDOMElement();

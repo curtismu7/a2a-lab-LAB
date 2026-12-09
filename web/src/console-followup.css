@@ -6,8 +6,14 @@
 .console-agent > .agentcol-fold,
 [data-flow="console"] .agentcol__fold,
 [data-flow="console"] .agentcol__suggest { display: none; }
-.console-agent--standard[data-flow="details"] { display: flex; align-self: stretch; height: min(70dvh, 720px); min-height: 320px; }
+.console-agent--standard[data-flow="details"] { display: flex; flex: 1 1 clamp(380px, 30vw, 470px); min-width: 0; max-width: 100%; align-self: stretch; height: min(70dvh, 720px); min-height: 320px; }
 .console-agent--standard[data-flow="details"] > .agentcol { flex: 1 1 auto; width: 100%; height: 100%; max-height: none; }
+/* ConsoleViews supplies this wrapper around the kit's agent. The docked width and
+   saved resize belong to that wrapper, just as they would to a direct .agentcol. */
+@media (min-width: 900px) {
+  .work[data-agent-sized] .console-agent--standard[data-flow="details"]:not(:has(.agentcol--floating)):not(:has(.agentcol--window)) { flex: 0 0 var(--agent-w); width: var(--agent-w); max-width: var(--agent-w); }
+  .work .sq-scroll { min-width: 0; }
+}
 .console-agent .agentcol__compose .sr-only { position: absolute; }
 .console-agent .turn, .console-agent .turns, .console-agent .turn__body { width: 100%; }
 .console-agent .turn__body { max-width: none; }
@@ -135,62 +141,77 @@ main.console-view [data-flow="console"] .agentcol__compose { padding: 8px 12px; 
 .console-view [data-flow="console"] .agentcol__dock { flex: 0 0 auto; max-height: calc(100% - 60px); }
 .console-diagram__resize { position: absolute; right: 12px; margin: 0; width: 64px; min-height: 30px; z-index: 2; }
 @media (min-width: 601px) and (max-width: 1100px) {
+  /* The host's three-row projection also fits the narrower tablet canvases;
+     97px cards keep their complete names without clipping long actor subtitles. */
+  main.console-view .console-diagram .tp-node[data-console="true"] { width: 97px; min-width: 97px; max-width: 97px; min-height: 24px; padding: 2px 5px; }
+  main.console-view .console-diagram .tp-node[data-console="true"] .tp-node__name { font-size: 12px; overflow-wrap: anywhere; }
+  /* Stack three usable evidence columns, preserving actual Chat and agent activity
+     instead of compressing five tracks into an unreadable 165–600px row. */
+  .console-view .console-chat { grid-column: 1 / -1; grid-row: 1; height: 220px; min-height: 220px; }
+  main.console-view .console-side { max-height: 150px; overflow: auto; }
+  .console-view .console-grid { grid-template-rows: 220px minmax(0, 1fr); }
   .console-view .console-grid,
   .console-view .console-grid:has(.console-collapsible--collapsed),
   .console-view .console-grid:has(.console-trace.console-collapsible--collapsed):has(.console-tokens.console-collapsible--collapsed) {
-    grid-template-columns: minmax(130px, 15vw) minmax(260px, 1fr) minmax(180px, 25vw) 12px minmax(180px, 25vw);
+    grid-template-columns: repeat(3, minmax(0, 1fr));
   }
-  .console-view .console-grid:has(.console-collapsible--collapsed) { grid-template-columns: clamp(130px, 15vw, 200px) minmax(260px, .6fr) auto minmax(180px, 1fr) auto; }
-  .console-view .console-grid:has(.console-trace.console-collapsible--collapsed):has(.console-tokens.console-collapsible--collapsed) { grid-template-columns: clamp(130px, 15vw, 200px) minmax(260px, 1fr) auto auto; }
   .console-view .agentcol__dock { max-height: calc(100% - 20px); }
 }
 @media (max-width: 600px) {
-  /* The host's two-column phone projection remains readable as the kit's height
+  /* The host's three-column phone projection remains readable as the kit's height
      control changes the rendered canvas. No fixed host height defeats that control. */
   /* Details otherwise inherits the kit's phone Evidence-first order, placing Send below the whole evidence stack. */
   .console-agent--standard[data-flow="details"] { order: -2; }
   main.console-view { height: auto; min-height: calc(100dvh - var(--console-shell-height) - var(--console-page-inset)); max-height: none; overflow: visible; grid-template-rows: auto auto auto; padding: 8px 10px 0; }
-  main.console-view .console-grid { order: 2; }
-  main.console-view .console-diagram { order: 3; margin-bottom: 0; overflow: hidden; }
-  main.console-view .console-title { font-size: 24px; }
+  /* Keep the supplier's native order: diagram above the first-viewport composer. */
+  main.console-view .console-diagram { margin-bottom: 0; }
+  main.console-view .console-title { font-size: 21px; }
   main.console-view .console-intro__head { gap: 2px 10px; }
-  main.console-view .console-summary { max-width: 100%; margin: 4px 0 6px; font-size: 13px; }
+  main.console-view .console-summary { max-width: 100%; margin: 2px 0 4px; font-size: 12px; line-height: 1.25; }
   main.console-view .console-intro { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0 8px; }
   main.console-view .console-intro__head { display: contents; }
   main.console-view .console-help { grid-column: 2; grid-row: 1; }
   main.console-view .console-summary { grid-column: 1 / -1; }
   main.console-view .console-journey { grid-column: 1 / -1; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
   main.console-view .console-api-guide { grid-column: 1; justify-self: start; }
-  main.console-view .console-journey li { padding: 5px 6px 5px 24px; }
-  main.console-view .console-journey li span { font-size: 11px; line-height: 1.3; }
-  main.console-view .console-journey li strong { font-size: 12px; }
-  main.console-view .console-journey li::before { top: 6px; left: 9px; }
+  main.console-view .console-journey li { padding: 4px 5px 4px 22px; }
+  main.console-view .console-journey li span { font-size: 10px; line-height: 1.2; }
+  main.console-view .console-journey li strong { font-size: 11px; }
+  main.console-view .console-journey li::before { top: 5px; left: 7px; }
   main.console-view .console-api-guide { margin-top: 0; padding-top: 0; border-top: 0; }
   main.console-view .console-diagram > .console-label { min-height: 20px; padding-bottom: 4px; }
-  /* Preserve the hook's real 160–720px painted range. The diagram itself stays
-     large enough for readable labels and complete routes; the shorter outer
-     canvas scrolls that region rather than shrinking its actors below 9px. */
-  main.console-view .console-diagram__canvas { min-height: 60px; grid-template-rows: auto minmax(460px, 1fr) auto; overflow-y: auto; overscroll-behavior: contain; }
-  main.console-view .console-diagram .tp-canvas { min-height: 460px; }
-  main.console-view .console-diagram .tp-node[data-console="true"] .tp-node__name { font-size: 18px; }
-  main.console-view .console-diagram .tp-node[data-console="true"] .tp-node__sub { font-size: 14px; }
+  /* The shared supplied-graph fit owns zoom, containment and readable 12px names.
+     Three equal 97px columns leave no overlap after the supplier's 0.85 fit floor. */
+  main.console-view .console-flow-legend { right: -104px; bottom: auto; width: 212px; margin-bottom: 26px; }
+  main.console-view .console-flow-legend > summary { position: absolute; top: -25px; left: 0; width: max-content; max-width: none; white-space: nowrap; }
+  main.console-view .tp-reset-panel { top: -32px; right: 0; margin: 0; }
+  main.console-view .console-diagram .tp-node[data-console="true"] { width: 97px; min-width: 97px; max-width: 97px; min-height: 24px; padding: 2px 4px; border-width: 2px; }
+  main.console-view .console-diagram .tp-node[data-console="true"] .tp-node__name { overflow: hidden; white-space: nowrap; }
+  /* A hover must not change the fitted geometry. The button and actor details keep their explanation. */
+  main.console-view .console-diagram .tp-node[data-console="true"] .tp-node__sub { display: none; font-size: 9px; }
+  main.console-view .console-diagram .tp-node[data-console="true"].dk-open .tp-node__sub { display: -webkit-box; }
   .console-view .console-grid,
   .console-view .console-grid:has(.console-collapsible--collapsed),
   .console-view .console-grid:has(.console-trace.console-collapsible--collapsed):has(.console-tokens.console-collapsible--collapsed) { grid-template-columns: minmax(0, 1fr); }
-  .console-view .console-grid { height: auto; min-height: 0; overflow: visible; grid-template-rows: minmax(80px, auto) minmax(200px, auto) auto auto; }
+  .console-view .console-grid { height: auto; min-height: 0; overflow: visible; grid-template-rows: auto auto auto auto; }
   main.console-view .console-side { max-height: 126px; overflow: auto; }
-  .console-view .console-chat { height: auto; min-height: 200px; overflow: visible; }
-  .console-view .console-chat .ca-slot { overflow: visible; }
+  .console-view .console-chat { min-height: 100px; overflow: visible; }
+  .console-view .console-chat .ca-slot { flex: 1 1 auto; overflow: visible; }
+  .console-view .console-chat [data-flow="console"] .work { flex: 1 1 auto; height: auto; }
   .console-view .console-grid > .console-collapsible:not([data-collapsed="true"]) { height: auto; max-height: 420px; }
   .console-view .console-collapsible--collapsed { height: auto; max-height: none; }
-  .console-view .agentcol { overflow: visible; }
+  .console-view [data-flow="console"] .agentcol { height: auto; flex: 1 1 auto; overflow: hidden; }
   /* Keep the short agent at the top of the page: its dock remains visible while the
      reference graph follows below. A long document must not use bottom-stickiness,
      which can pull the composer back above the first viewport after a run. */
   .console-view .agentcol__dock { max-height: none; border-top: 1px solid var(--console-border); background: var(--console-card); }
-  .console-view .agentcol__body { flex: 1 1 64px; min-height: 0; }
+  .console-view [data-flow="console"] .agentcol__body { flex: 0 1 auto; min-height: 0; }
+  /* An empty Console renders an empty list, not a starter. Neither needs a hidden
+     padded scroller in a four-pixel flex remainder above the composer. */
+  .console-view [data-flow="console"] .agentcol__body:has(.starters),
+  .console-view [data-flow="console"] .agentcol__body:has(.turns:empty) { display: none; }
   [data-flow="console"] .agentcol__head { padding-top: 6px; padding-bottom: 6px; }
-  .console-view .agentcol__scroll { min-height: 0; }
+  .console-view [data-flow="console"] .agentcol__scroll { flex: 0 1 auto; height: auto; min-height: 0; }
   .console-view .agentcol__compose { padding: 10px; }
   .console-view .agentcol__compose .composer { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: 6px; }
   .console-view .agentcol__compose .composer > input { width: 100%; }

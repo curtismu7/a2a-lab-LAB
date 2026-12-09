@@ -1,4 +1,4 @@
-# sha256 of the files apps copy unchanged into web/src/agent-run/. Re-pin in shared/agent-run: shasum -a 256 $(tail -n +2 agent-run.sha256 | sed "s/^.*  //")
+# vendored byte for byte from curtismu7/AI-DEMO-Standalone shared/agent-run at 2a9733c8d1e7ef87de0b12a7e902bc3934f6e315 (main); re-vendor, do not edit.
 ec881b95533d1210b81e5b930c0afdfa70f72987ee716dfa9ea29d9913e15b79  agent-run.css
 a11a719ccc97d98cc4a3f61a4fd24e94533d33ee26e18380373a513f93db29cb  agent-run.test.jsx
 b7c77a8350ccf1c1161da3d0b40eb3659a5463dd677f4a8ee09d4309a4269ad5  agentColumnMoves.test.jsx
