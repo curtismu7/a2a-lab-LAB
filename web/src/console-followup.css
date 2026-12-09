@@ -1,4 +1,5 @@
 /* A2A Console integration overrides. The canonical kit remains blocked and unedited. */
+.a2a-header-summary { margin: 0; padding: 14px 16px 0; }
 [data-flow="console"] .agentcol__controls,
 [data-flow="console"] .agentcol__tools,
 [data-flow="console"] .agentcol__startover,

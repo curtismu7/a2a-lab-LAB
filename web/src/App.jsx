@@ -8,6 +8,7 @@ import { HELP_SECTIONS } from "./helpContent";
 import ShellBar from "./top-menu/ShellBar.jsx";
 import { applyFontSize } from "./top-menu/TopMenu.jsx";
 import ConsoleHost, { openConsoleView, openDetailsView } from "./ConsoleHost.jsx";
+import { A2A_CONSOLE_GUIDE } from "./consoleGuide.js";
 import { startConsoleViewOf } from "./agent-run/ConsoleViews.jsx";
 import usePageTabs, { pageRoute, tabForHistoryState } from "./usePageTabs.js";
 import useA2aRun from "./useA2aRun.js";
@@ -237,6 +238,7 @@ function LoadedApp({ story, info, vertical, setVertical, graph, theme, setTheme,
   };
   return <div className={presenter ? "app--presenter" : undefined}>
     <ShellBar {...shellBar} />
+    <p className="a2a-header-summary intro" data-testid="a2a-header-summary">{A2A_CONSOLE_GUIDE.summary}</p>
     <ConsoleHost controller={guarded} story={story} mode={info.mode} shellBar={shellBar} onViewChange={onConsoleView} onStartOver={reset} onClear={clearConversation} graph={graph} onScenario={(id) => { if (!resettingRef.current) pickScenario(id); }} renderDetails={(slot, diagramRun) => <main className="page">
       <ReturnLink app="a2a-lab" />
       {slot}

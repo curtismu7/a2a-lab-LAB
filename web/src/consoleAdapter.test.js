@@ -81,10 +81,12 @@ describe("lab adapter into the published evidence kit", () => {
     expect(hops[2].response).toBe(raw); // Mock's existing teaching-token disclosure stays intact.
     const real = adaptHops([
       { n: 1, from: "agent", to: "upstream", label: "RFC 8693 exchange #1: user to generalist" },
-      { n: 2, from: "agent", to: "upstream", label: "RFC 8693 exchange #2: generalist to specialist" },
-      { n: 3, from: "specialist", to: "upstream", label: "A2A gateway" },
+      { n: 2, from: "agent", to: "upstream", label: "Specialist client_credentials: actor token" },
+      { n: 3, from: "agent", to: "upstream", label: "RFC 8693 exchange #2: generalist to specialist" },
+      { n: 4, from: "specialist", to: "upstream", label: "A2A gateway" },
     ], { decision: "PERMIT" }, "real", [{ token: { opaque: true } }, { token: { opaque: true } }]);
-    expect(real.map((hop) => [hop.from, hop.to])).toEqual([["agent", "idp"], ["agent", "idp"], ["specialist", "gateway"]]);
+    expect(real.map((hop) => [hop.from, hop.to])).toEqual([["agent", "idp"], ["specialist", "idp"], ["specialist", "idp"], ["specialist", "gateway"]]);
+    expect(diagramForConsole({ nodes: [], steps: [] }, real).edges.map(({ source, target }) => [source, target])).toEqual([["generalist", "idp"], ["specialist", "idp"], ["specialist", "idp"], ["specialist", "gateway"]]);
   });
 
   it("distinguishes a returned no-bearer protocol refusal from an operational failure", () => {
@@ -120,7 +122,7 @@ describe("lab adapter into the published evidence kit", () => {
     expect(hops).toHaveLength(1);
     const records = mockTokenRoles(issued);
     expect(records.map(({ title, exchange, claims }) => ({ title, exchange, claims }))).toEqual([
-      { title: "User token", exchange: 1, claims: { sub: "demoUser", aud: "generalist-agent", source: "local mock exchange #1; not a separate sign-in or issuer HTTP request" } },
+      { title: "User token", exchange: 1, claims: { sub: "demoUser", aud: "a2a-gateway", source: "local mock exchange #1; not a separate sign-in or issuer HTTP request" } },
       { title: "Agent token", exchange: 1, claims: { sub: "generalist-agent", client_id: "generalist-agent", aud: "a2a-gateway", source: "local mock actor claim; not a separate actor-token issuance or issuer HTTP request" } },
       { title: "Delegated token", exchange: 2, claims: issued[1].token },
     ]);

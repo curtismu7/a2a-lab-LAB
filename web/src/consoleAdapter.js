@@ -71,7 +71,7 @@ export const mockTokenRoles = (issued = [], mode = "mock") => {
   const delegated = issued.find(({ number, token }) => number === 2 && token && !token.opaque)?.token;
   if (!subject) return [];
   return [
-    { kind: "sign-in", title: TOKEN_ROLES["sign-in"], exchange: 1, claims: { sub: subject.sub, aud: "generalist-agent", source: "local mock exchange #1; not a separate sign-in or issuer HTTP request" } },
+    { kind: "sign-in", title: TOKEN_ROLES["sign-in"], exchange: 1, claims: { sub: subject.sub, aud: "a2a-gateway", source: "local mock exchange #1; not a separate sign-in or issuer HTTP request" } },
     { kind: "actor-token", title: TOKEN_ROLES["actor-token"], exchange: 1, claims: { sub: subject.act?.sub, client_id: subject.act?.sub, aud: "a2a-gateway", source: "local mock actor claim; not a separate actor-token issuance or issuer HTTP request" } },
     ...(delegated ? [{ kind: "token-exchange", title: TOKEN_ROLES["token-exchange"], exchange: 2, claims: publicClaims(delegated) }] : []),
   ];
@@ -87,7 +87,9 @@ export function endpointsOf(hop) {
   if (/(?:agent|a2a)\s*>\s*(?:real-)?gateway/i.test(label)) return { from: "specialist", to: "gateway" };
   if (hop?.from === "gateway" && hop?.to === "agent") return { from: "gateway", to: "specialist" };
   // Real's returned transport labels identify the issuer and gateway, not a generic upstream.
-  if (/^RFC 8693\s+exchange\s*#?[12]\b/i.test(label)) return { from: hop?.from || "agent", to: "idp" };
+  if (/^Specialist client_credentials\b/i.test(label)) return { from: "specialist", to: "idp" };
+  if (/^RFC 8693\s+exchange\s*#?2\b/i.test(label)) return { from: "specialist", to: "idp" };
+  if (/^RFC 8693\s+exchange\s*#?1\b/i.test(label)) return { from: hop?.from || "agent", to: "idp" };
   return { from: hop?.from, to: hop?.to };
 }
 

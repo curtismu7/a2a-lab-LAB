@@ -48,7 +48,12 @@ describe("published ConsoleViews integration", () => {
     render(<App />);
     const input = await screen.findByTestId("composer-input");
     expect(document.querySelector("[data-ca-view='console']")).toBeTruthy();
+    const header = document.querySelector("header.shell-bar--std");
     expect(document.querySelectorAll("header.shell-bar--std")).toHaveLength(1);
+    const summary = screen.getByTestId("a2a-header-summary");
+    expect(header.compareDocumentPosition(summary) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(summary.compareDocumentPosition(document.querySelector(".console-intro")) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(document.querySelector(".console-summary")).toBeEmptyDOMElement();
     expect(exchangeOne).not.toHaveBeenCalled();
     fireEvent.change(input, { target: { value: "not a preset" } });
     expect(exchangeOne).not.toHaveBeenCalled();
