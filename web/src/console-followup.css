@@ -39,21 +39,32 @@
 .console-view .fullscreen__body { overflow: auto; }
 .console-trace .console-pop { top: 8px; right: 40px; }
 .console-trace__summary { padding-right: 62px; }
-/* The single existing composer stays in Chat. Introduction, diagram and evidence use bounded
-   tracks; the measured 89px Console header includes the standard shell's 24px outer inset. */
+/* The guide and diagram keep their natural height; the workspace gets the remaining viewport. */
 .console-view {
-  --console-shell-height: 65px;
+  --console-shell-height: 59px;
   --console-page-inset: 24px;
-  --console-grid-min: 260px;
+  --console-grid-min: 270px;
   height: calc(100dvh - var(--console-shell-height) - var(--console-page-inset));
   max-height: calc(100dvh - var(--console-shell-height) - var(--console-page-inset));
   display: grid;
-  grid-template-rows: minmax(0, 1fr) minmax(120px, 1fr) minmax(var(--console-grid-min), 1fr);
+  grid-template-rows: auto auto minmax(var(--console-grid-min), 1fr);
   overflow: hidden;
 }
-.console-intro { min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
-.console-diagram { position: relative; min-height: 0; overflow: auto; scrollbar-gutter: stable; }
+.console-intro { min-height: 0; }
+.console-diagram { position: relative; min-height: 0; overflow: auto; }
+[data-empty="true"] .console-diagram__canvas { height: auto !important; min-height: 0; }
+[data-empty="true"] .console-diagram__resize { display: none; }
+.console-diagram [data-testid="console-empty-run"] { margin: 0; padding: 8px 0 0; }
 .console-diagram__canvas { min-height: 60px; }
+@media (min-width: 601px) {
+  .console-view .console-diagram__canvas:not(:has(.console-empty)) { height: 180px !important; min-height: 180px; }
+  .console-intro__head { flex-wrap: nowrap; align-items: baseline; }
+  .console-title { font-size: 28px; }
+  .console-summary { margin: 4px 0 8px; }
+}
+@media (min-width: 601px) and (max-width: 1100px) {
+  .console-journey { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
 .console-grid,
 .console-view .console-grid:has(.console-collapsible--collapsed),
 .console-view .console-grid:has(.console-trace.console-collapsible--collapsed):has(.console-tokens.console-collapsible--collapsed) {
@@ -65,9 +76,13 @@
 .console-view .console-chat { height: 100%; min-height: 0; flex: none; overflow: hidden; }
 .console-view .console-chat .ca-slot { min-height: 0; overflow: hidden; }
 .console-view .console-chat [data-flow="console"] .work { display: flex; flex: 1 1 0; height: 100%; min-height: 0; }
-.console-view [data-flow="console"] .agentcol { flex: 1 1 0; }
+.console-view [data-flow="console"] .agentcol { flex: 1 1 0; overflow: hidden; }
+.console-view [data-flow="console"] .agentcol > .agentcol__head { flex: 0 0 auto; }
+.console-view [data-flow="console"] .agentcol > .sr-only { margin: 0; top: 0; left: 0; }
 .console-view [data-flow="console"] .agentcol__body,
 .console-view [data-flow="console"] .agentcol__scroll { flex: 1 1 0; min-height: 0; }
+.console-view [data-flow="console"] .agentcol__body { max-height: 100%; overflow: hidden; }
+.console-view [data-flow="console"] .agentcol__scroll { height: 100%; }
 .console-view [data-flow="console"] .agentcol__dock { flex: 0 0 auto; max-height: calc(100% - 60px); }
 .console-diagram__resize { position: absolute; right: 12px; margin: 0; width: 64px; min-height: 30px; z-index: 2; }
 @media (min-width: 601px) and (max-width: 1100px) {
