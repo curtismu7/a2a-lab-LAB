@@ -1,4 +1,4 @@
-# vendored byte for byte from curtismu7/AI-DEMO-Standalone shared/diagram-kit at f80d5152c9770665435a39cfc6e1f2a21a35714a (main); re-vendor, do not edit.
+# sha256 of the files apps copy unchanged into web/src/diagram-kit/. Re-pin: shasum -a 256 DiagramKit.jsx DiagramKit.test.jsx diagram-kit.css diagramKit.js diagramKit.test.js
 ae88de9c60d0f91ad7f2b3ba79fae5dbeea93a5a9611bc27e2524b4384f051a0  DiagramKit.jsx
 042650bf8c8b1cdae671bd542ed1acf44be757d8df58ce74326c1ee3fd1d7b59  DiagramKit.test.jsx
 0114ce07b6d335d730258cc408bc099f6010bc49e38dc5706db92c2f77342cf9  diagram-kit.css

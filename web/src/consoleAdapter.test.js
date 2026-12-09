@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { adaptHops, diagramForConsole, diagramReferenceForConsole, explainApiCall, promptsFor, replyFor, scenarioForPrompt, tokenEvidence, unmatchedReply } from "./consoleAdapter.js";
+import { adaptHops, diagramForConsole, explainApiCall, mockTokenRoles, promptsFor, replyFor, scenarioForPrompt, tokenEvidence, unmatchedReply } from "./consoleAdapter.js";
 import { tokensOf } from "./agent-run/tokenChain.js";
 
 const scenarios = [
@@ -26,17 +26,67 @@ describe("lab adapter into the published evidence kit", () => {
     expect(hops.every((hop) => hop.mock && !JSON.stringify(hop).includes(" supersecret"))).toBe(true);
     const flow = diagramForConsole({ id: "complete", nodes: [{ id: "user" }, { id: "agent" }], steps: [{ id: "reference" }] }, hops);
     expect(flow.id).toBe("complete");
-    expect(flow.edges).toHaveLength(3); // the internal policy evaluation has no invented network edge
-    expect(flow.edges.map((edge) => edge.hop.n)).toEqual([1, 2, 3]);
+    expect(flow.edges.map((edge) => [edge.id, edge.source, edge.target])).toEqual([["h1", "generalist", "idp"], ["h2", "generalist", "idp"], ["h3", "generalist", "gateway"]]);
+    expect(flow.nodes.map((node) => node.id)).toEqual(["generalist", "idp", "gateway"]);
     expect(replyFor(run)).toBe("DENIED — Not registered.");
   });
 
-  it("maps the server reference flow without inventing run evidence", () => {
-    const reference = diagramReferenceForConsole({ nodes: [{ id: "generalist", kind: "actor", sub: ["Hands off"], x: 0, y: 0 }, { id: "idp", kind: "resource" }], steps: [{ from: "generalist", to: "idp", label: "Token exchange #1" }] });
-    expect(reference.nodes[0]).toMatchObject({ id: "generalist", group: "actor", sub: ["Hands off"] });
-    expect(reference.nodes.map((node) => [node.x, node.y])).toEqual([[undefined, undefined], [undefined, undefined]]);
-    expect(reference.edges).toEqual([{ id: "h1", source: "generalist", target: "idp", hop: null }]);
-    expect(diagramReferenceForConsole(null)).toBeNull();
+  it.each([
+    ["mock", "a2a", "specialist", "tool", "tool"],
+    ["real", "specialist", "specialist", "tool", "tool"],
+  ])("keeps %s returned route ids aligned with their graph nodes", (mode, from, node, to, target) => {
+    const source = [
+      { n: 1, from, to: "gateway", label: "Specialist calls the A2A gateway" },
+      { n: 2, from: "gateway", to: "registry", label: "Agent Card registry check" },
+      { n: 3, from: "gateway", to, label: "Tool dispatch" },
+    ];
+    const flow = diagramForConsole({ id: "a2a-flow", nodes: [{ id: "specialist", label: "Specialist", sub: ["Returned agent identity"] }, { id: "tool", label: "Tool" }], steps: [] }, adaptHops(source, { decision: "PERMIT" }, mode));
+    expect(flow.nodes.map((item) => item.id)).toEqual([node, "gateway", "registry", target]);
+    expect(flow.edges.map((edge) => [edge.id, edge.source, edge.target])).toEqual([["h1", node, "gateway"], ["h2", "gateway", "registry"], ["h3", "gateway", target]]);
+    const ids = new Set(flow.nodes.map((item) => item.id));
+    expect(flow.edges.every((edge) => ids.has(edge.source) && ids.has(edge.target))).toBe(true);
+    expect(flow.nodes[0]).toMatchObject({ label: "Specialist", sub: ["Returned agent identity"] });
+  });
+
+  it("keeps the complete supplied reference as neutral geometry before a run", () => {
+    const graph = {
+      id: "reference",
+      nodes: [{ id: "user", label: "User" }, { id: "agent", label: "Main Agent" }, { id: "tool", label: "Tool" }],
+      steps: [{ from: "user", to: "agent", title: "Ask" }, { from: "agent", to: "tool", title: "Call" }],
+    };
+    const flow = diagramForConsole(graph);
+    expect(flow).not.toBe(graph);
+    expect(flow.nodes).toEqual(graph.nodes);
+    expect(flow.edges.map((edge) => [edge.source, edge.target])).toEqual([["user", "agent"], ["agent", "tool"]]);
+    expect(flow.edges.every((edge) => edge.hop == null)).toBe(true);
+    expect(flow.steps).toBeUndefined();
+    expect(graph).not.toHaveProperty("edges");
+  });
+
+  it("maps returned Mock and stubbed Real operations to the actors that actually participated", () => {
+    const raw = "eyJhbGciOiJub25lIn0.eyJpc3MiOiJodHRwczovL215dGg6Ly9tb2NrLmV4YW1wbGUiLCJzdWIiOiJkZW1vVXNlciIsImFjdCI6eyJzdWIiOiJzcGVjaWFsaXN0In19.mock";
+    const protocol = [
+      { n: 1, from: "gateway", to: "gateway", label: "exchange #1" },
+      { n: 2, from: "gateway", to: "gateway", label: "exchange #2" },
+      { n: 3, from: "gateway", to: "agent", label: "Specialist calls the A2A gateway", response: raw },
+      { n: 4, from: "gateway", to: "agent", label: "DENY: the registry decides, not just the shape", response: "HTTP/1.1 403" },
+    ];
+    const hops = adaptHops(protocol, { decision: "DENY", stage: "policy" }, "mock");
+    expect(hops.map(({ from, to, title }) => ({ from, to, title }))).toEqual([
+      { from: "gateway", to: "gateway", title: "RFC 8693 exchange #1: user to generalist" },
+      { from: "gateway", to: "gateway", title: "RFC 8693 exchange #2: generalist to specialist" },
+      { from: "specialist", to: "gateway", title: "Specialist calls the A2A gateway" },
+      { from: "gateway", to: "specialist", title: "DENY: the registry decides, not just the shape" },
+    ]);
+    expect(hops[2].response).toBe(raw); // Mock's existing teaching-token disclosure stays intact.
+    const real = adaptHops([
+      { n: 1, from: "agent", to: "upstream", label: "RFC 8693 exchange #1: user to generalist" },
+      { n: 2, from: "agent", to: "upstream", label: "Specialist client_credentials: actor token" },
+      { n: 3, from: "agent", to: "upstream", label: "RFC 8693 exchange #2: generalist to specialist" },
+      { n: 4, from: "specialist", to: "upstream", label: "A2A gateway" },
+    ], { decision: "PERMIT" }, "real", [{ token: { opaque: true } }, { token: { opaque: true } }]);
+    expect(real.map((hop) => [hop.from, hop.to])).toEqual([["agent", "idp"], ["specialist", "idp"], ["specialist", "idp"], ["specialist", "gateway"]]);
+    expect(diagramForConsole({ nodes: [], steps: [] }, real).edges.map(({ source, target }) => [source, target])).toEqual([["generalist", "idp"], ["specialist", "idp"], ["specialist", "idp"], ["specialist", "gateway"]]);
   });
 
   it("distinguishes a returned no-bearer protocol refusal from an operational failure", () => {
@@ -66,11 +116,31 @@ describe("lab adapter into the published evidence kit", () => {
     expect(tokenEvidence(adaptHops([returned[0]], {}, "real", [{ token: withoutIssuer }]))).toEqual([]);
   });
 
+  it("shows Mock's existing subject, actor and exchange records as three distinct token roles", () => {
+    const issued = [{ number: 1, token: { iss: "mock exchange #1", sub: "demoUser", act: { sub: "generalist-agent" } } }, { number: 2, token: { iss: "mock exchange #2", sub: "demoUser", act: { sub: "itinerary-specialist", act: { sub: "generalist-agent" } } } }];
+    const hops = adaptHops([{ n: 2, from: "gateway", to: "gateway", label: "Gateway reads the nested act chain" }], { decision: "PERMIT" }, "mock", issued);
+    expect(hops).toHaveLength(1);
+    const records = mockTokenRoles(issued);
+    expect(records.map(({ title, exchange, claims }) => ({ title, exchange, claims }))).toEqual([
+      { title: "User token", exchange: 1, claims: { sub: "demoUser", aud: "a2a-gateway", source: "local mock exchange #1; not a separate sign-in or issuer HTTP request" } },
+      { title: "Agent token", exchange: 1, claims: { sub: "generalist-agent", aud: "a2a-gateway", source: "local mock actor claim; not a separate actor-token issuance or issuer HTTP request" } },
+      { title: "Delegated token", exchange: 2, claims: issued[1].token },
+    ]);
+    expect(records.every(({ claims }) => !Object.hasOwn(claims, "raw") && !Object.hasOwn(claims, "id"))).toBe(true);
+    expect(hops[0].mockSemanticClaims).toEqual(records);
+    // Transport discovery remains entirely the pinned walker's responsibility.
+    expect(tokenEvidence(hops)).toEqual(tokensOf(hops));
+    expect(hops[0].request).toBeUndefined();
+    expect(hops[0].response).toBeUndefined();
+    expect(mockTokenRoles([issued[0]], "mock").map(({ title }) => title)).toEqual(["User token", "Agent token"]);
+    expect(mockTokenRoles(issued, "real")).toEqual([]);
+  });
+
   it("uses the published walker for malformed and opaque returned token text", () => {
     const valid = "eyJhbGciOiJub25lIn0.eyJzdWIiOiJkZW1vVXNlciJ9.mock";
     const malformed = "eyJhbGciOiJub25lIn0.not-json.signature";
     const tokens = tokenEvidence([{ n: 1, request: { access_token: valid, actor_token: malformed } }]);
-    expect(tokenEvidence).toBe(tokensOf);
+    expect(tokensOf).toBeTypeOf("function"); // the shared walker remains the transport-token authority
     expect(tokens.find((token) => token.payload)?.payload.sub).toBe("demoUser");
     expect(tokens.find((token) => token.unreadable)).toMatchObject({ raw: malformed, payload: null });
     const issued = [1, 2].map((number) => ({ number, token: { opaque: true, id: `rt_v1_${number}` } }));

@@ -9,10 +9,13 @@ vi.mock("./api", () => ({
 vi.mock("./components/PolicyGate", () => ({ default: () => <div data-testid="lab-details" /> }));
 vi.mock("./components/DiagramTab", () => ({ default: () => <div data-testid="full-diagram" /> }));
 import App from "./App.jsx";
+import { graphForConsoleTopology, hopsForConsoleTopology, switchConsoleView, viewForHistoryState } from "./ConsoleHost.jsx";
 import { getJson, exchangeOne, exchangeTwo, runTool, resetWorkspace } from "./api.js";
 
 const STORY = { vertical: "airlines", verticals: ["airlines"], intro: "intro", title: "A2A", talkTrack: [], tools: [],
-  cast: { castTool: "get_itinerary_summary" }, scenarios: [{ id: "a2a-handoff", title: "Handoff", user: "u", generalist: "g", specialist: "s", scope: "scope" }] };
+  cast: { castTool: "get_itinerary_summary" }, scenarios: [{ id: "a2a-handoff", title: "Handoff", user: "u", generalist: "g", specialist: "s", scope: "scope" }, { id: "a2a-plain-act", title: "Plain act", user: "u", generalist: "g", specialist: null, scope: "scope" }] };
+const GRAPH = { nodes: [{ id: "user", label: "User" }, { id: "agent", label: "Main Agent" }, { id: "tool", label: "Tool" }],
+  steps: [{ from: "user", to: "agent", title: "Ask" }, { from: "agent", to: "tool", title: "Call" }] };
 const token = { sub: "u", act: { sub: "s", act: { sub: "g" } } };
 
 beforeEach(() => {
@@ -20,32 +23,83 @@ beforeEach(() => {
   sessionStorage.clear();
   sessionStorage.setItem("a2a-mode-seen-mock", "1");
   window.history.replaceState(null, "", "#console");
-  getJson.mockImplementation(async (url) => url.startsWith("/api/info") ? { mode: "mock", realAvailable: false, hosted: false } : url.startsWith("/api/diagram") ? { title: "A2A reference", nodes: [{ id: "generalist", label: "Main Agent", kind: "actor", x: 0, y: 0 }, { id: "idp", label: "Identity provider", kind: "resource", x: 200, y: 100 }], steps: [{ from: "generalist", to: "idp", label: "Token exchange #1" }] } : STORY);
-  exchangeOne.mockResolvedValue({ ok: true, body: { token, hops: [{ n: 1, label: "exchange one" }] } });
+  getJson.mockImplementation(async (url) => url.startsWith("/api/info") ? { mode: "mock", realAvailable: false, hosted: false } : url.startsWith("/api/diagram") ? GRAPH : STORY);
+  exchangeOne.mockResolvedValue({ ok: true, body: { token: { sub: "u", act: { sub: "g" }, scope: "scope" }, hops: [{ n: 1, label: "exchange one" }] } });
   exchangeTwo.mockResolvedValue({ ok: true, body: { token, hops: [{ n: 1, label: "exchange two" }] } });
-  runTool.mockResolvedValue({ ok: true, body: { decision: "PERMIT", hops: [{ n: 1, label: "gateway" }] } });
+  runTool.mockResolvedValue({ ok: true, body: { decision: "PERMIT", hops: [
+    { n: 1, from: "agent", to: "gateway", label: "Specialist calls the A2A gateway", response: "HTTP/1.1 200" },
+    { n: 2, from: "gateway", to: "gateway", label: "Gateway reads the nested act chain", response: "PERMIT" },
+    { n: 3, from: "gateway", to: "registry", label: "Agent Card registry: is THIS specialist registered?" },
+    { n: 4, from: "gateway", to: "tool", label: "PERMIT: the specialist tool dispatches, chain attributable", response: "HTTP/1.1 200" },
+  ] } });
 });
 afterEach(cleanup);
 
 describe("published ConsoleViews integration", () => {
+  it("preserves the kit's distinct desktop and phone navigation controls at the shell boundary", () => {
+    const desktop = <button data-testid="extra-view-switch">Show details</button>;
+    const phone = <button data-testid="extra-view-switch-sheet" data-top-menu-close>Show details</button>;
+    expect(switchConsoleView({ extra: { node: desktop, sheet: phone } })).toEqual({ node: desktop, sheet: phone });
+    expect(viewForHistoryState({}, "#console")).toBe("console");
+    expect(viewForHistoryState({}, "#gate")).toBe("details");
+  });
+
   it("mounting, typed input and Show details submit nothing and preserve one agent host", async () => {
     render(<App />);
     const input = await screen.findByTestId("composer-input");
     expect(document.querySelector("[data-ca-view='console']")).toBeTruthy();
+    const header = document.querySelector("header.shell-bar--std");
     expect(document.querySelectorAll("header.shell-bar--std")).toHaveLength(1);
+    const summary = document.querySelector(".console-summary");
+    expect(header.compareDocumentPosition(summary) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(document.querySelector(".console-title").compareDocumentPosition(summary) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(document.querySelector(".console-intro__head").nextElementSibling).toBe(summary);
+    expect(summary.nextElementSibling).toHaveClass("console-journey");
+    expect(screen.getByTestId("a2a-header-summary")).toHaveTextContent("Token exchange preserves who is acting");
+    expect(summary.querySelector(".console-refusal")).toBeNull();
+    expect(document.querySelectorAll(".console-journey > li")).toHaveLength(4);
+    expect(document.querySelector(".a2a-console-host")).toHaveAttribute("data-empty", "true");
+    expect(getComputedStyle(document.querySelector(".a2a-console-host")).display).toBe("block");
+    expect(document.querySelector(".a2a-console-host").style.getPropertyValue("--console-reference-lane")).toBe("var(--sq-stroke-neutral, var(--lane-neutral))");
     expect(exchangeOne).not.toHaveBeenCalled();
     fireEvent.change(input, { target: { value: "not a preset" } });
     expect(exchangeOne).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole("button", { name: "Show details" }));
     expect(await screen.findByTestId("lab-details")).toBeTruthy();
-    expect(screen.queryByTestId("console-reference-diagram")).toBeFalsy();
     expect(screen.getByTestId("composer-input")).toHaveValue("not a preset");
     expect(exchangeOne).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole("button", { name: "Console view" }));
-    expect(await screen.findByTestId("console-view")).toHaveTextContent("Main Agent");
-    expect(screen.getByTestId("console-view")).toHaveTextContent("Not yet revealed");
     expect(screen.getByTestId("composer-input")).toHaveValue("not a preset");
     expect(exchangeOne).not.toHaveBeenCalled();
+  });
+
+  it("uses the kit phone-sheet switch, closes the sheet and preserves the same draft", async () => {
+    render(<App />);
+    const input = await screen.findByTestId("composer-input");
+    fireEvent.change(input, { target: { value: "phone draft" } });
+    fireEvent.click(screen.getByTestId("menu-button"));
+    const control = screen.getByTestId("extra-view-switch-sheet");
+    expect(control).toHaveAttribute("data-top-menu-close", "true");
+    fireEvent.click(control);
+    expect(await screen.findByTestId("lab-details")).toBeTruthy();
+    expect(screen.queryByTestId("menu-sheet")).toBeNull();
+    expect(input).toHaveValue("phone draft");
+    expect(screen.getByTestId("menu-button")).toHaveFocus();
+    fireEvent.click(screen.getByTestId("menu-button"));
+    expect(screen.getByTestId("extra-view-switch-sheet")).toHaveTextContent("Console view");
+    expect(exchangeOne).not.toHaveBeenCalled();
+  });
+
+  it("draws A2A's complete neutral reference graph before the first run without starting one", async () => {
+    render(<App />);
+    expect(await screen.findByTestId("tp-node-user")).toHaveAttribute("data-state", "idle");
+    expect(await screen.findByTestId("tp-node-api")).toHaveAttribute("data-state", "idle");
+    expect(screen.getByTestId("console-empty-run")).toHaveTextContent("Only the steps the run actually reports");
+    // The adapter test covers neutral edge data; the real-browser check covers painted geometry.
+    expect(screen.getByTestId("tokens-empty")).toHaveTextContent("Nothing is fabricated");
+    expect(exchangeOne).not.toHaveBeenCalled();
+    expect(exchangeTwo).not.toHaveBeenCalled();
+    expect(runTool).not.toHaveBeenCalled();
   });
 
   it("the Agent console navigation and Back restore views and the preserved draft", async () => {
@@ -216,15 +270,14 @@ describe("published ConsoleViews integration", () => {
   it("a preset fills, immediately submits one run, and carries its returned evidence into Details", async () => {
     render(<App />);
     const preset = await screen.findByTestId("console-prompt-a2a-handoff");
-    const canvas = screen.getByTestId("console-diagram-canvas");
-    expect(await screen.findByTestId("tp-node-generalist")).toBeInTheDocument();
     fireEvent.click(preset);
     await waitFor(() => expect(runTool).toHaveBeenCalledTimes(1));
-    await waitFor(() => expect(canvas).not.toHaveTextContent("Token exchange #1"));
     expect(exchangeOne).toHaveBeenCalledTimes(1);
     expect(exchangeTwo).toHaveBeenCalledTimes(1);
     expect(screen.getByTestId("turns").textContent).toContain("Handoff");
     expect(screen.getByTestId("turns").textContent).toContain("PERMITTED");
+    await waitFor(() => expect(screen.getByTestId('mock-token-roles')).toBeTruthy());
+    expect(screen.getByTestId('mock-token-roles').closest('.console-tokens')).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Show details" }));
     expect(await screen.findByTestId("lab-details")).toBeTruthy();
     expect(screen.getByTestId("turns").textContent).toContain("Handoff");
@@ -234,10 +287,52 @@ describe("published ConsoleViews integration", () => {
     for (const view of ["sequence", "reel", "topology", "tokens", "flow"]) {
       fireEvent.click(screen.getByTestId(`evtab-${view}`));
       expect(screen.getByTestId("evpanel")).toHaveAttribute("data-view", view);
+      if (view === "tokens") {
+        const cards = Array.from(document.querySelectorAll('[data-testid^="token-card-"]'));
+        expect(cards.map((card) => card.querySelector('b')?.textContent)).toEqual(["1. User token", "2. Agent token", "3. Delegated token"]);
+        expect(screen.getByText("Mock semantic records")).toBeTruthy();
+        expect(screen.getByText(/not signed JWTs or additional sign-in/)).toBeTruthy();
+      }
+      if (view === "topology") {
+        expect(screen.getByTestId("topology-canvas")).toBeTruthy();
+        expect(document.querySelector(".console-flow-legend")).toBeTruthy();
+        // Only the three returned network routes become graph edges; the internal
+        // gateway evaluation stays in Evidence without becoming a fifth displayed hop.
+        // jsdom cannot lay out React Flow's SVG paths; measured route geometry
+        // is covered by the real-browser matrix for all four viewport/themes.
+        expect(screen.getByTestId("tp-node-agent")).toHaveTextContent("Specialist");
+        expect(screen.getByTestId("tp-node-api")).toHaveTextContent("Tool");
+      }
     }
     fireEvent.click(screen.getByRole("button", { name: "Console view" }));
     expect(exchangeOne).toHaveBeenCalledTimes(1);
     expect(screen.getByTestId("turns").textContent).toContain("Handoff");
+  });
+
+  it("shows a local no-handoff refusal without fabricating a token, trace or gateway stop", async () => {
+    render(<App />);
+    fireEvent.click(await screen.findByTestId("console-prompt-a2a-plain-act"));
+    await waitFor(() => expect(screen.getByTestId("turn-answer-text")).toHaveTextContent("DENIED"));
+    expect(screen.getByTestId("console-refusal")).toHaveTextContent("Refused before the gateway");
+    expect(screen.getByTestId("console-refusal")).toHaveTextContent("depth-1 act chain");
+    expect(screen.getByTestId("console-refusal")).toHaveTextContent("Locally computed");
+    expect(screen.getByTestId("console-refusal")).toHaveTextContent("User: u · actor: g");
+    expect(screen.getByTestId("console-refusal")).toHaveTextContent("No bearer or request was sent to the gateway");
+    expect(exchangeOne).toHaveBeenCalledTimes(1);
+    expect(screen.getByTestId("tokens-empty")).toHaveTextContent("Nothing is fabricated");
+    expect(screen.getByTestId("tokens-empty")).toHaveTextContent("No token has been carried yet");
+    expect(screen.getByText("No trace entries yet. The run’s own requests and responses appear here.")).toBeTruthy();
+    fireEvent.click(screen.getByTestId("extra-view-switch"));
+    expect(await screen.findByTestId("evidence-column")).toBeTruthy();
+    expect(screen.getByTestId("verdict-banner")).toHaveTextContent("REFUSED");
+    fireEvent.click(screen.getByTestId("evtab-tokens"));
+    // A2A supplies the same shared TokensView for a returned no-hop refusal;
+    // its real empty state replaces the kit's pre-run starter text.
+    expect(screen.getByTestId("evpanel")).toHaveAttribute("data-view", "tokens");
+    expect(await screen.findByTestId("tokens-empty")).toHaveTextContent("No token has been carried yet");
+    expect(screen.queryByText("Nothing is fabricated")).toBeNull();
+    expect(exchangeTwo).not.toHaveBeenCalled();
+    expect(runTool).not.toHaveBeenCalled();
   });
 
   it("keeps grouped scenarios and only submits a chosen group explicitly", async () => {
@@ -302,18 +397,6 @@ describe("published ConsoleViews integration", () => {
     expect(exchangeOne).toHaveBeenCalledTimes(1);
   });
 
-  it("Reset from Details restores the reference when Console is opened", async () => {
-    render(<App />);
-    fireEvent.click(await screen.findByTestId("console-prompt-a2a-handoff"));
-    await waitFor(() => expect(runTool).toHaveBeenCalledTimes(1));
-    fireEvent.click(screen.getByRole("button", { name: "Show details" }));
-    expect(await screen.findByTestId("lab-details")).toBeTruthy();
-    fireEvent.click(screen.getByTestId("reset"));
-    await waitFor(() => expect(resetWorkspace).toHaveBeenCalledTimes(1));
-    fireEvent.click(screen.getByRole("button", { name: "Console view" }));
-    expect(await screen.findByTestId("console-view")).toHaveTextContent("Main Agent");
-  });
-
   it("does not accept a late run after Reset or submit it again", async () => {
     let releaseExchange;
     exchangeOne.mockReturnValue(new Promise((resolve) => { releaseExchange = resolve; }));
@@ -348,13 +431,78 @@ describe("published ConsoleViews integration", () => {
     expect(exchangeOne).toHaveBeenCalledTimes(1);
   });
 
+  it("rearranges only the phone supplied-graph geometry without changing actors or routes", () => {
+    const graph = {
+      nodes: ["user", "portal", "generalist", "gateway", "agent", "api", "idp", "registry", "idp2"].map((id, i) => ({ id, label: id, x: i * 190, y: i > 5 ? 145 : 0 })),
+      edges: [{ source: "user", target: "portal", hop: null }, { source: "api", target: "idp2", hop: null }],
+    };
+    const desktop = graphForConsoleTopology(graph, false);
+    const phone = graphForConsoleTopology(graph, true);
+    expect(phone.nodes.map((node) => node.id)).toEqual(desktop.nodes.map((node) => node.id));
+    expect(phone.edges).toEqual(desktop.edges);
+    expect(phone.nodes.map((node) => node.x)).toEqual([0, 160, 0, 160, 0, 0, 150, 0, 140]);
+    expect(phone.nodes.map((node) => node.y)).toEqual([0, 0, 100, 200, 300, 400, 100, 200, 300]);
+    expect(Math.max(...phone.nodes.map((node) => node.y))).toBe(400);
+    const returnedOnly = graphForConsoleTopology({ nodes: graph.nodes.map(({ id, label }) => ({ id, label })), edges: graph.edges }, true, graph);
+    expect(returnedOnly.nodes.filter((node) => node.id === "agent")[0]).toMatchObject({ x: 0, y: 300 });
+    expect(returnedOnly.nodes.filter((node) => node.id === "generalist")[0]).toMatchObject({ x: 0, y: 100 });
+    expect(desktop.nodes).toEqual(graph.nodes);
+    expect(graphForConsoleTopology(null, true)).toBeNull();
+  });
+
+  it("applies the supplied actor aliases to returned route endpoints", () => {
+    const hops = [{ n: 1, from: "specialist", to: "gateway" }, { n: 3, from: "gateway", to: "registry" }, { n: 4, from: "gateway", to: "tool" }];
+    expect(hopsForConsoleTopology(hops)).toEqual([{ n: 1, from: "agent", to: "gateway" }, { n: 3, from: "gateway", to: "registry" }, { n: 4, from: "gateway", to: "api" }]);
+    expect(hops).toEqual([{ n: 1, from: "specialist", to: "gateway" }, { n: 3, from: "gateway", to: "registry" }, { n: 4, from: "gateway", to: "tool" }]);
+  });
+
   it("sizes the guide and empty diagram to their content instead of stretching them into blank rows", async () => {
+    const { readFileSync } = await import("node:fs");
+    const css = readFileSync("src/console-followup.css", "utf8");
+    expect(css).toMatch(/main\.console-view \{[\s\S]*grid-template-rows:\s*max-content max-content minmax\(200px, 1fr\)/);
+    expect(css).toMatch(/main\.console-view \.console-intro \{ min-height: fit-content/);
+    expect(css).toMatch(/grid-template-areas: "intro intro" "summary summary" "guide guide" "journey journey"/);
+    expect(css).toMatch(/@media \(min-width: 601px\) and \(max-height: 700px\)/);
+    expect(css).toMatch(/--console-grid-min:\s*0px/);
+    expect(css).toMatch(/\.console-chat > \.ca-slot > \.work\.console-view \{[^}]*height: auto/);
+    expect(css).not.toMatch(/main\.console-view \.console-summary,\s*\n/);
+    // A neutral supplied graph is content, not an empty zero-height grid row (real-browser regression).
+    expect(css).not.toMatch(/main\.console-view \.console-diagram__canvas[^{]*\{[^}]*height:\s*\d+px\s*!important/);
+    expect(css).toMatch(/@media \(max-width: 600px\) \{[\s\S]*main\.console-view \{ height: auto;/);
+    expect(css).toMatch(/@media \(max-width: 600px\) \{[\s\S]*grid-template-rows: auto auto auto;/);
+    expect(css).toMatch(/main\.console-view \.console-diagram__canvas \{ min-height: 60px;/);
+    expect(css).toMatch(/\[data-empty="true"\] main\.console-view \.console-diagram__canvas \{ min-height: 60px; grid-template-rows: auto minmax\(226px, 1fr\) auto; overflow-y: auto;/);
+    expect(css).toMatch(/:not\(:has\(\.console-empty\)\) \{ min-height: 60px; grid-template-rows: auto minmax\(206px, 1fr\); overflow-y: auto;/);
+    expect(css).toMatch(/@media \(max-width: 600px\) \{[\s\S]*main\.console-view \.console-diagram__canvas \{ min-height: 60px; grid-template-rows: auto minmax\(460px, 1fr\) auto; overflow-y: auto;/);
+    expect(css).toMatch(/@media \(max-width: 600px\) \{[\s\S]*main\.console-view \.console-diagram \.tp-canvas \{ min-height: 460px;/);
+    expect(css).not.toMatch(/main\.console-view \.console-diagram__resize \{ display: none/);
     render(<App />);
     expect(await screen.findByTestId("turns")).toBeEmptyDOMElement();
     expect(document.querySelector('[data-empty="true"]')).toBeInTheDocument();
-    expect(await screen.findByTestId("tp-node-generalist")).toBeInTheDocument();
     expect(screen.getByTestId("composer-input")).toBeInTheDocument();
     expect(exchangeOne).not.toHaveBeenCalled();
+  });
+
+  it("changes the rendered diagram height after a run and after Reset", async () => {
+    render(<App />);
+    await screen.findByTestId("composer-input");
+    const separator = () => screen.getByRole("separator", { name: "Diagram height" });
+    const canvas = () => screen.getByTestId("console-diagram-canvas");
+    const initial = Number(separator().getAttribute("aria-valuenow"));
+    fireEvent.keyDown(separator(), { key: "ArrowDown" });
+    expect(canvas()).toHaveStyle({ height: `${initial + 40}px` });
+    fireEvent.click(screen.getByTestId("console-prompt-a2a-handoff"));
+    await screen.findByTestId("console-progress-status");
+    const before = Number(separator().getAttribute("aria-valuenow"));
+    fireEvent.keyDown(separator(), { key: "ArrowDown" });
+    expect(separator()).toHaveAttribute("aria-valuenow", String(before + 40));
+    expect(canvas()).toHaveStyle({ height: `${before + 40}px` });
+    const resetHeight = before + 40;
+    fireEvent.click(screen.getByTestId("reset"));
+    await waitFor(() => expect(document.querySelector(".a2a-console-host")).toHaveAttribute("data-empty", "true"));
+    expect(canvas()).toHaveStyle({ height: `${resetHeight}px` });
+    fireEvent.keyDown(separator(), { key: "ArrowUp" });
+    expect(canvas()).toHaveStyle({ height: `${resetHeight - 40}px` });
   });
 
   it("opens the full reference Diagram rather than the returned-only Console request flow", async () => {

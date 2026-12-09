@@ -5,12 +5,12 @@ import fs from "node:fs";
 import path from "node:path";
 import { execFileSync } from "node:child_process";
 
-export const CONSOLE = "d58447f57b70993ee5c3c47b543e5e64809fedac";
-export const COMPANIONS = "c29e3172775968d81d99bb9f1c68d9d33a54bc9f";
+// #1243 merged the first-viewport standard. Never use an open supplier PR or worktree.
+export const CONSOLE = "2a9733c8d1e7ef87de0b12a7e902bc3934f6e315";
+export const COMPANIONS = CONSOLE;
 const meta = execFileSync("git", ["rev-parse", "--show-toplevel"], { cwd: path.resolve(import.meta.dirname, "../../.."), encoding: "utf8" }).trim();
-const DIAGRAM_KIT = "f80d5152c9770665435a39cfc6e1f2a21a35714a";
-const revision = (kit) => ["agent-run", "top-menu"].includes(kit) ? CONSOLE : kit === "diagram-kit" ? DIAGRAM_KIT : COMPANIONS;
-const list = (rev, folder) => execFileSync("git", ["-C", meta, "ls-tree", "-r", "--name-only", rev, folder], { encoding: "utf8" }).trim().split("\n").filter(Boolean).filter((file) => !file.endsWith("pageScroll.test.jsx"));
+const revision = (kit) => ["agent-run", "top-menu", "diagram-kit"].includes(kit) ? CONSOLE : COMPANIONS;
+const list = (rev, folder) => execFileSync("git", ["-C", meta, "ls-tree", "-r", "--name-only", rev, folder], { encoding: "utf8" }).trim().split("\n").filter(Boolean);
 const same = (rev, file, local) => {
   if (!fs.existsSync(local) || !fs.lstatSync(local).isFile()) return [`${local}: missing or not a regular file`];
   const source = execFileSync("git", ["-C", meta, "show", `${rev}:${file}`]);
@@ -31,7 +31,7 @@ export function verifyLayout(root) {
   const problems = [
     ...folder(COMPANIONS, "shared/evidence", path.join(root, "web/src/evidence")),
     ...folder(COMPANIONS, "shared/json", path.join(root, "web/src/json")),
-    ...folder(DIAGRAM_KIT, "shared/diagram-kit", path.join(root, "web/src/diagram-kit"), ["diagram-kit.sha256"], ["diagram-kit.sha256"]),
+    ...folder(revision("diagram-kit"), "shared/diagram-kit", path.join(root, "web/src/diagram-kit"), ["diagram-kit.sha256"], ["diagram-kit.sha256"]),
     ...folder(COMPANIONS, "shared/floating-dialog", path.join(root, "web/src/floating-dialog"), ["floating-dialog.sha256"], ["floating-dialog.sha256"]),
     ...folder(COMPANIONS, "shared/error-boundary", path.join(root, "web/src/error-boundary")),
     ...folder(CONSOLE, "shared/agent-run", path.join(root, "web/src/agent-run"), ["agent-run.sha256"], ["agent-run.sha256"]),
@@ -49,6 +49,6 @@ export function verifyLayout(root) {
 if (process.argv[1] === import.meta.filename) {
   const root = path.resolve(process.argv[2] || path.resolve(import.meta.dirname, ".."));
   const problems = verifyLayout(root);
-  console.log(problems.length ? problems.join("\n") : `Console suppliers match ${CONSOLE}; companions match ${COMPANIONS}.`);
+  console.log(problems.length ? problems.join("\n") : `agent-run, top-menu and diagram-kit match ${CONSOLE}; other companions match ${COMPANIONS}.`);
   process.exitCode = problems.length ? 1 : 0;
 }
