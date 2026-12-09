@@ -1,0 +1,341 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+
+vi.mock("./api", () => ({
+  getJson: vi.fn(), resetWorkspace: vi.fn(async () => true), setMode: vi.fn(),
+  getSession: vi.fn(async () => ({ signedIn: false })), signIn: vi.fn(), signOut: vi.fn(),
+  exchangeOne: vi.fn(), exchangeTwo: vi.fn(), runTool: vi.fn(),
+}));
+vi.mock("./components/PolicyGate", () => ({ default: () => <div data-testid="lab-details" /> }));
+vi.mock("./components/DiagramTab", () => ({ default: () => <div data-testid="full-diagram" /> }));
+import App from "./App.jsx";
+import { getJson, exchangeOne, exchangeTwo, runTool, resetWorkspace } from "./api.js";
+
+const STORY = { vertical: "airlines", verticals: ["airlines"], intro: "intro", title: "A2A", talkTrack: [], tools: [],
+  cast: { castTool: "get_itinerary_summary" }, scenarios: [{ id: "a2a-handoff", title: "Handoff", user: "u", generalist: "g", specialist: "s", scope: "scope" }] };
+const token = { sub: "u", act: { sub: "s", act: { sub: "g" } } };
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  sessionStorage.clear();
+  sessionStorage.setItem("a2a-mode-seen-mock", "1");
+  window.history.replaceState(null, "", "#console");
+  getJson.mockImplementation(async (url) => url.startsWith("/api/info") ? { mode: "mock", realAvailable: false, hosted: false } : STORY);
+  exchangeOne.mockResolvedValue({ ok: true, body: { token, hops: [{ n: 1, label: "exchange one" }] } });
+  exchangeTwo.mockResolvedValue({ ok: true, body: { token, hops: [{ n: 1, label: "exchange two" }] } });
+  runTool.mockResolvedValue({ ok: true, body: { decision: "PERMIT", hops: [{ n: 1, label: "gateway" }] } });
+});
+afterEach(cleanup);
+
+describe("published ConsoleViews integration", () => {
+  it("mounting, typed input and Show details submit nothing and preserve one agent host", async () => {
+    render(<App />);
+    const input = await screen.findByTestId("composer-input");
+    expect(document.querySelector("[data-ca-view='console']")).toBeTruthy();
+    expect(document.querySelectorAll("header.shell-bar--std")).toHaveLength(1);
+    expect(exchangeOne).not.toHaveBeenCalled();
+    fireEvent.change(input, { target: { value: "not a preset" } });
+    expect(exchangeOne).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Show details" }));
+    expect(await screen.findByTestId("lab-details")).toBeTruthy();
+    expect(screen.getByTestId("composer-input")).toHaveValue("not a preset");
+    expect(exchangeOne).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Console view" }));
+    expect(screen.getByTestId("composer-input")).toHaveValue("not a preset");
+    expect(exchangeOne).not.toHaveBeenCalled();
+  });
+
+  it("the Agent console navigation and Back restore views and the preserved draft", async () => {
+    render(<App />);
+    const input = await screen.findByTestId("composer-input");
+    fireEvent.change(input, { target: { value: "preserved draft" } });
+    fireEvent.click(document.querySelector('[data-testid="nav-gate"]'));
+    expect(await screen.findByTestId("lab-details")).toBeTruthy();
+    expect(window.location.hash).toBe("#gate");
+    fireEvent.click(document.querySelector('[data-testid="nav-console"]'));
+    expect(await screen.findByTestId("console-view")).toBeTruthy();
+    expect(screen.getByTestId("composer-input")).toHaveValue("preserved draft");
+    expect(window.location.hash).toBe("#console");
+    fireEvent.click(await screen.findByTestId("extra-view-switch"));
+    expect(await screen.findByTestId("lab-details")).toBeTruthy();
+    expect(window.location.hash).toBe("#gate");
+    fireEvent.click(await screen.findByTestId("extra-view-switch"));
+    expect(await screen.findByTestId("console-view")).toBeTruthy();
+    await waitFor(() => expect(window.location.hash).toBe("#console"));
+    window.history.back();
+    await waitFor(() => expect(window.location.hash).toBe("#gate"));
+    expect(await screen.findByTestId("lab-details")).toBeTruthy();
+    window.history.back();
+    await waitFor(() => expect(window.location.hash).toBe("#console"));
+    expect(await screen.findByTestId("console-view")).toBeTruthy();
+    expect(screen.getByTestId("composer-input")).toHaveValue("preserved draft");
+    window.history.forward();
+    await waitFor(() => expect(window.location.hash).toBe("#gate"));
+    expect(await screen.findByTestId("lab-details")).toBeTruthy();
+    expect(exchangeOne).not.toHaveBeenCalled();
+  });
+
+  it("restores a busy Back destination and its tab without waiting for the run", async () => {
+    let releaseExchange;
+    exchangeOne.mockReturnValue(new Promise((resolve) => { releaseExchange = resolve; }));
+    render(<App />);
+    await screen.findByTestId("composer-input");
+    fireEvent.click(screen.getByTestId("nav-gate"));
+    expect(await screen.findByTestId("lab-details")).toBeTruthy();
+    fireEvent.click(screen.getByTestId("nav-console"));
+    expect(await screen.findByTestId("console-view")).toBeTruthy();
+    fireEvent.click(screen.getByTestId("console-prompt-a2a-handoff"));
+    await waitFor(() => expect(exchangeOne).toHaveBeenCalledTimes(1));
+    fireEvent.click(screen.getByTestId("nav-diagram"));
+    expect(await screen.findByTestId("full-diagram")).toBeTruthy();
+    window.history.back();
+    await waitFor(() => expect(window.location.hash).toBe("#console"));
+    expect(await screen.findByTestId("console-view")).toBeTruthy();
+    expect(screen.getByTestId("nav-console")).toHaveAttribute("aria-current", "page");
+    releaseExchange({ ok: true, body: { token, hops: [{ n: 1, label: "late exchange" }] } });
+    await waitFor(() => expect(runTool).toHaveBeenCalledTimes(1));
+    expect(screen.getByTestId("console-view")).toBeTruthy();
+    expect(window.location.hash).toBe("#console");
+  });
+
+  it("returns the kit to the previous Diagram destination without inserting Gate", async () => {
+    render(<App />);
+    await screen.findByTestId("composer-input");
+    fireEvent.click(screen.getByTestId("nav-diagram"));
+    expect(await screen.findByTestId("full-diagram")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Console view" }));
+    expect(await screen.findByTestId("console-view")).toBeTruthy();
+    expect(window.location.hash).toBe("#console");
+    fireEvent.click(screen.getByRole("button", { name: "Show details" }));
+    expect(await screen.findByTestId("full-diagram")).toBeTruthy();
+    expect(window.location.hash).toBe("#diagram");
+    expect(window.history.state.a2aTab).toBe("diagram");
+    expect(window.history.state.consoleView).toBe("details");
+    fireEvent.click(screen.getByTestId("nav-console"));
+    expect(await screen.findByTestId("console-view")).toBeTruthy();
+    window.history.back();
+    await waitFor(() => expect(window.location.hash).toBe("#diagram"));
+    expect(await screen.findByTestId("full-diagram")).toBeTruthy();
+    window.history.forward();
+    await waitFor(() => expect(window.location.hash).toBe("#console"));
+    expect(await screen.findByTestId("console-view")).toBeTruthy();
+    expect(exchangeOne).not.toHaveBeenCalled();
+  });
+
+  it("the Console guide link opens Details rather than only changing the hash", async () => {
+    render(<App />);
+    await screen.findByTestId("composer-input");
+    fireEvent.click(screen.getByRole("link", { name: "More about A2A" }));
+    await waitFor(() => expect(window.location.hash).toBe("#gate"));
+    expect(await screen.findByTestId("lab-details")).toBeTruthy();
+    expect(screen.getByTestId("nav-gate")).toHaveAttribute("aria-current", "page");
+    expect(exchangeOne).not.toHaveBeenCalled();
+  });
+
+  it("Back during a Console run restores the current tab and its pending run", async () => {
+    let releaseExchange;
+    exchangeOne.mockReturnValue(new Promise((resolve) => { releaseExchange = resolve; }));
+    render(<App />);
+    await screen.findByTestId("composer-input");
+    fireEvent.click(screen.getByTestId("nav-diagram"));
+    expect(await screen.findByTestId("full-diagram")).toBeTruthy();
+    fireEvent.click(screen.getByTestId("nav-console"));
+    expect(await screen.findByTestId("console-view")).toBeTruthy();
+    fireEvent.click(screen.getByTestId("console-prompt-a2a-handoff"));
+    await waitFor(() => expect(exchangeOne).toHaveBeenCalledTimes(1));
+    expect(window.location.hash).toBe("#console");
+    window.history.back();
+    await waitFor(() => expect(window.location.hash).toBe("#diagram"));
+    expect(await screen.findByTestId("full-diagram")).toBeTruthy();
+    expect(screen.getByTestId("nav-diagram")).toHaveAttribute("aria-current", "page");
+    releaseExchange({ ok: true, body: { token, hops: [{ n: 1, label: "late exchange" }] } });
+    await waitFor(() => expect(runTool).toHaveBeenCalledTimes(1));
+    expect(await screen.findByTestId("full-diagram")).toBeTruthy();
+    expect(screen.getByTestId("turn-answer-text").textContent).toContain("PERMITTED");
+    expect(window.location.hash).toBe("#diagram");
+  });
+
+  it("a native authored scenario hash opens Gate Details and runs exactly once", async () => {
+    sessionStorage.setItem("a2a-authored-scenario", "a2a-handoff");
+    render(<App />);
+    await screen.findByTestId("composer-input");
+    const link = document.createElement("a");
+    link.href = "#scenario-a2a-handoff";
+    link.textContent = "Authored scenario";
+    document.body.appendChild(link);
+    fireEvent.click(link);
+    expect(await screen.findByTestId("lab-details")).toBeTruthy();
+    expect(screen.getByTestId("nav-gate")).toHaveAttribute("aria-current", "page");
+    await waitFor(() => expect(runTool).toHaveBeenCalledTimes(1));
+    expect(exchangeOne).toHaveBeenCalledTimes(1);
+    expect(screen.getByTestId("turn-answer-text").textContent).toContain("PERMITTED");
+    link.remove();
+  });
+
+  it.each(["diagram", "talk"])("a scenario hash from %s opens Gate, not the previous tab", async (origin) => {
+    render(<App />);
+    await screen.findByTestId("composer-input");
+    fireEvent.click(screen.getByTestId(`nav-${origin}`));
+    expect(await screen.findByTestId(origin === "diagram" ? "full-diagram" : "talk-track")).toBeTruthy();
+    const link = document.createElement("a");
+    link.href = "#scenario-a2a-handoff";
+    link.textContent = `Authored scenario from ${origin}`;
+    document.body.appendChild(link);
+    fireEvent.click(link);
+    expect(await screen.findByTestId("lab-details")).toBeTruthy();
+    await waitFor(() => expect(screen.getByTestId("nav-gate")).toHaveAttribute("aria-current", "page"));
+    expect(screen.queryByTestId(origin === "diagram" ? "full-diagram" : "talk-track")).toBeNull();
+    expect(window.location.hash).not.toBe(`#${origin}`);
+    await waitFor(() => expect(runTool).toHaveBeenCalledTimes(1));
+    expect(exchangeOne).toHaveBeenCalledTimes(1);
+    link.remove();
+  });
+
+  it.each(["console", "diagram"])("an unknown native scenario hash from %s opens Gate without executing a run", async (origin) => {
+    render(<App />);
+    await screen.findByTestId("composer-input");
+    if (origin === "diagram") {
+      fireEvent.click(screen.getByTestId("nav-diagram"));
+      expect(await screen.findByTestId("full-diagram")).toBeTruthy();
+    }
+    const link = document.createElement("a");
+    link.href = "#scenario-not-a-scenario";
+    link.textContent = "Unknown scenario";
+    document.body.appendChild(link);
+    fireEvent.click(link);
+    expect(await screen.findByTestId("lab-details")).toBeTruthy();
+    await waitFor(() => expect(screen.getByTestId("nav-gate")).toHaveAttribute("aria-current", "page"));
+    expect(screen.queryByTestId("full-diagram")).toBeNull();
+    expect(exchangeOne).not.toHaveBeenCalled();
+    link.remove();
+  });
+
+  it("a preset fills, immediately submits one run, and carries its returned evidence into Details", async () => {
+    render(<App />);
+    const preset = await screen.findByTestId("console-prompt-a2a-handoff");
+    fireEvent.click(preset);
+    await waitFor(() => expect(runTool).toHaveBeenCalledTimes(1));
+    expect(exchangeOne).toHaveBeenCalledTimes(1);
+    expect(exchangeTwo).toHaveBeenCalledTimes(1);
+    expect(screen.getByTestId("turns").textContent).toContain("Handoff");
+    expect(screen.getByTestId("turns").textContent).toContain("PERMITTED");
+    fireEvent.click(screen.getByRole("button", { name: "Show details" }));
+    expect(await screen.findByTestId("lab-details")).toBeTruthy();
+    expect(screen.getByTestId("turns").textContent).toContain("Handoff");
+    expect(screen.getByTestId("verdict-banner").textContent).toContain("ALLOWED");
+    expect(exchangeOne).toHaveBeenCalledTimes(1);
+    expect(screen.getByTestId("nav-gate")).toHaveAttribute("aria-current", "page");
+    for (const view of ["sequence", "reel", "topology", "tokens", "flow"]) {
+      fireEvent.click(screen.getByTestId(`evtab-${view}`));
+      expect(screen.getByTestId("evpanel")).toHaveAttribute("data-view", view);
+    }
+    fireEvent.click(screen.getByRole("button", { name: "Console view" }));
+    expect(exchangeOne).toHaveBeenCalledTimes(1);
+    expect(screen.getByTestId("turns").textContent).toContain("Handoff");
+  });
+
+  it("keeps grouped scenarios and only submits a chosen group explicitly", async () => {
+    getJson.mockImplementation(async (url) => url.startsWith("/api/info") ? { mode: "mock", realAvailable: false } : { ...STORY, scenarios: [
+      STORY.scenarios[0],
+      { ...STORY.scenarios[0], id: "a2a-unregistered", title: "Unregistered specialist" },
+      { ...STORY.scenarios[0], id: "a2a-protocol", title: "Protocol probe", protocolProbe: true },
+    ] });
+    render(<App />);
+    expect(await screen.findByTestId("console-prompt-a2a-handoff")).toBeTruthy();
+    expect(screen.getByRole("group", { name: "Delegation" })).toBeTruthy();
+    expect(exchangeOne).not.toHaveBeenCalled();
+    fireEvent.change(screen.getByRole("combobox", { name: "Category" }), { target: { value: "Authorization" } });
+    expect(screen.getByTestId("console-prompt-a2a-unregistered")).toBeTruthy();
+    expect(screen.queryByTestId("console-prompt-a2a-handoff")).toBeNull();
+    expect(exchangeOne).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByTestId("console-prompt-a2a-unregistered"));
+    await waitFor(() => expect(runTool).toHaveBeenCalledTimes(1));
+    expect(exchangeOne).toHaveBeenCalledTimes(1);
+  });
+
+  it("preserves a returned authorization refusal without turning it into an operational error", async () => {
+    runTool.mockResolvedValue({ ok: false, status: 403, body: { decision: "DENY", stage: "policy", code: "unregistered_specialist", reason: "WHO is acting is not registered", hops: [{ n: 1, label: "Gateway authorization refusal", response: "HTTP/1.1 403 unregistered" }] } });
+    render(<App />);
+    fireEvent.click(await screen.findByTestId("console-prompt-a2a-handoff"));
+    await waitFor(() => expect(screen.getByTestId("turns").textContent).toContain("DENIED"));
+    fireEvent.click(screen.getByRole("button", { name: "Show details" }));
+    expect(await screen.findByTestId("verdict-banner")).toHaveTextContent("REFUSED");
+    expect(screen.getByTestId("verdict-banner")).toHaveTextContent("WHO is acting");
+    expect(exchangeOne).toHaveBeenCalledTimes(1);
+    fireEvent.click(screen.getByTestId("evtab-tokens"));
+    expect(screen.getByTestId("evpanel")).toHaveAttribute("data-view", "tokens");
+  });
+
+  it("only Send submits typed input and an unknown request has an explicit unmatched reply", async () => {
+    render(<App />);
+    const input = await screen.findByTestId("composer-input");
+    fireEvent.change(input, { target: { value: "not a preset" } });
+    fireEvent.click(screen.getByTestId("composer-send"));
+    expect(await screen.findByTestId("turn-answer-text")).toHaveTextContent("Choose one of the existing scenarios exactly as listed");
+    expect(exchangeOne).not.toHaveBeenCalled();
+    fireEvent.change(input, { target: { value: "Handoff" } });
+    fireEvent.click(screen.getByTestId("composer-send"));
+    await waitFor(() => expect(runTool).toHaveBeenCalledTimes(1));
+    expect(exchangeOne).toHaveBeenCalledTimes(1);
+  });
+
+  it("Reset clears a returned run without replaying it", async () => {
+    render(<App />);
+    fireEvent.click(await screen.findByTestId("console-prompt-a2a-handoff"));
+    await waitFor(() => expect(runTool).toHaveBeenCalledTimes(1));
+    fireEvent.click(screen.getByTestId("reset"));
+    await waitFor(() => expect(resetWorkspace).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(screen.getByTestId("composer-input")).toHaveValue(""));
+    expect(screen.queryByTestId("turn-answer-text")).toBeNull();
+    expect(screen.getByTestId("console-empty-run")).toBeTruthy();
+    expect(exchangeOne).toHaveBeenCalledTimes(1);
+    expect(exchangeTwo).toHaveBeenCalledTimes(1);
+    expect(runTool).toHaveBeenCalledTimes(1);
+    fireEvent.click(screen.getByRole("button", { name: "Show details" }));
+    expect(await screen.findByTestId("lab-details")).toBeTruthy();
+    expect(exchangeOne).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not accept a late run after Reset or submit it again", async () => {
+    let releaseExchange;
+    exchangeOne.mockReturnValue(new Promise((resolve) => { releaseExchange = resolve; }));
+    render(<App />);
+    const input = await screen.findByTestId("composer-input");
+    fireEvent.change(input, { target: { value: "Handoff" } });
+    fireEvent.click(screen.getByTestId("composer-send"));
+    await waitFor(() => expect(exchangeOne).toHaveBeenCalledTimes(1));
+    fireEvent.click(screen.getByTestId("reset"));
+    await waitFor(() => expect(resetWorkspace).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(screen.queryByTestId("turn-answer-text")).toBeNull());
+    expect(screen.queryByTestId("turn")).toBeNull();
+    releaseExchange({ ok: true, body: { token, hops: [{ n: 1, label: "late exchange" }] } });
+    await waitFor(() => expect(screen.queryByTestId("turn")).toBeNull());
+    expect(screen.queryByTestId("turn-answer-text")).toBeNull();
+    expect(exchangeTwo).not.toHaveBeenCalled();
+    expect(runTool).not.toHaveBeenCalled();
+    expect(screen.getByTestId("console-empty-run")).toBeTruthy();
+  });
+
+  it("preserves a stubbed Real upstream failure as an operational error in the same Chat", async () => {
+    getJson.mockImplementation(async (url) => url.startsWith("/api/info") ? { mode: "real", realAvailable: true, hosted: false } : STORY);
+    exchangeTwo.mockResolvedValue({ ok: false, status: 503, body: { detail: "Issuer unavailable", hops: [{ n: 2, label: "issuer refusal", response: "HTTP/1.1 503 unavailable" }] } });
+    render(<App />);
+    fireEvent.click(await screen.findByTestId("console-prompt-a2a-handoff"));
+    await waitFor(() => expect(screen.getByTestId("turn-answer-text")).toHaveTextContent("Issuer unavailable"));
+    fireEvent.click(screen.getByRole("button", { name: "Show details" }));
+    expect(await screen.findByTestId("verdict-banner")).toHaveTextContent("ERROR");
+    fireEvent.click(screen.getByTestId("evtab-flow"));
+    expect(screen.getByTestId("evpanel")).toHaveTextContent("HTTP/1.1 503 unavailable");
+    expect(runTool).not.toHaveBeenCalled();
+    expect(exchangeOne).toHaveBeenCalledTimes(1);
+  });
+
+  it("opens the full reference Diagram rather than the returned-only Console request flow", async () => {
+    render(<App />);
+    await screen.findByTestId("composer-input");
+    expect(screen.queryByTestId("full-diagram")).toBeNull();
+    fireEvent.click(screen.getByTestId("nav-diagram"));
+    expect(await screen.findByTestId("full-diagram")).toBeTruthy();
+    expect(exchangeOne).not.toHaveBeenCalled();
+  });
+});

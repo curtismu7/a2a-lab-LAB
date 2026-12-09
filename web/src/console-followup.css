@@ -1,0 +1,102 @@
+/* A2A Console integration overrides. The canonical kit remains blocked and unedited. */
+[data-flow="console"] .agentcol__controls,
+[data-flow="console"] .agentcol__tools,
+[data-flow="console"] .agentcol__startover,
+.console-agent > .agentcol-fold,
+[data-flow="console"] .agentcol__fold,
+[data-flow="console"] .agentcol__suggest { display: none; }
+.console-agent--standard[data-flow="details"] { display: flex; align-self: stretch; height: min(70dvh, 720px); min-height: 320px; }
+.console-agent--standard[data-flow="details"] > .agentcol { flex: 1 1 auto; width: 100%; height: 100%; max-height: none; }
+.console-agent .agentcol__compose .sr-only { position: absolute; }
+.console-agent .turn, .console-agent .turns, .console-agent .turn__body { width: 100%; }
+.console-agent .turn__body { max-width: none; }
+.console-agent .agentcol__dock { flex: 0 0 auto; max-height: calc(100% - 20px); }
+.console-agent .agentcol__compose .composer { flex-wrap: nowrap; }
+.console-agent .agentcol__compose .primary {
+  flex: none;
+  min-height: 42px;
+  padding: 8px 12px;
+  border-color: var(--console-primary);
+  background: var(--console-primary);
+}
+.console-agent .agentcol__compose .primary:hover { border-color: var(--console-primary-hover); background: var(--console-primary-hover); }
+.console-trace__list > li, .console-token { position: relative; }
+.console-trace .console-pop, .console-token .console-pop { z-index: 1; }
+.console-trace .sdp { min-width: 0; margin: 0; overflow-wrap: anywhere; }
+.console-trace .sdp__head, .console-trace .sdp__headmain { flex-wrap: wrap; }
+.console-trace .sdp__cols { display: block; }
+.console-trace .sdp--trace .sdp__head { display: none; }
+.console-trace .sdp--trace .sdp__wire { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin-top: 8px; }
+.console-trace .sdp--trace .sdp__wire > .ev-chipbtn { min-height: 44px; padding: 8px 10px; border: 1px solid var(--console-border); background: var(--console-card); color: var(--console-link); text-align: left; }
+.console-trace .sdp--trace .sdp__wire-detail { grid-column: 1 / -1; min-width: 0; }
+.console-trace .sdp pre { white-space: pre-wrap; overflow-wrap: anywhere; }
+.console-token summary { padding-right: 32px; }
+.console-token__evidence { min-width: 0; overflow-wrap: anywhere; }
+.console-token__evidence .tkc-box { min-width: 0; }
+.console-token__evidence .tkc-raw { overflow-wrap: anywhere; word-break: break-all; }
+.console-token__evidence .tk-diff__cols { display: block; }
+.console-view .fullscreen { background: var(--console-page); color: var(--console-text); }
+.console-view .fullscreen__body { overflow: auto; }
+.console-trace .console-pop { top: 8px; right: 40px; }
+.console-trace__summary { padding-right: 62px; }
+/* The single existing composer stays in Chat. Introduction, diagram and evidence use bounded
+   tracks; the measured 89px Console header includes the standard shell's 24px outer inset. */
+.console-view {
+  --console-shell-height: 65px;
+  --console-page-inset: 24px;
+  --console-grid-min: 260px;
+  height: calc(100dvh - var(--console-shell-height) - var(--console-page-inset));
+  max-height: calc(100dvh - var(--console-shell-height) - var(--console-page-inset));
+  display: grid;
+  grid-template-rows: minmax(0, 1fr) minmax(120px, 1fr) minmax(var(--console-grid-min), 1fr);
+  overflow: hidden;
+}
+.console-intro { min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
+.console-diagram { position: relative; min-height: 0; overflow: auto; scrollbar-gutter: stable; }
+.console-diagram__canvas { min-height: 60px; }
+.console-grid,
+.console-view .console-grid:has(.console-collapsible--collapsed),
+.console-view .console-grid:has(.console-trace.console-collapsible--collapsed):has(.console-tokens.console-collapsible--collapsed) {
+  grid-template-columns: clamp(180px, 12.5vw, 200px) minmax(300px, 1fr) var(--console-trace-size, 300px) 12px var(--console-tokens-size, 300px);
+}
+.console-grid { height: 100%; min-height: var(--console-grid-min); max-height: none; }
+.console-view .console-grid { grid-template-rows: minmax(0, 1fr); }
+.console-view .console-grid > .console-collapsible:not([data-collapsed="true"]) { height: 100%; }
+.console-view .console-chat { height: 100%; min-height: 0; flex: none; overflow: hidden; }
+.console-view .console-chat .ca-slot { min-height: 0; overflow: hidden; }
+.console-view .console-chat [data-flow="console"] .work { display: flex; flex: 1 1 0; height: 100%; min-height: 0; }
+.console-view [data-flow="console"] .agentcol { flex: 1 1 0; }
+.console-view [data-flow="console"] .agentcol__body,
+.console-view [data-flow="console"] .agentcol__scroll { flex: 1 1 0; min-height: 0; }
+.console-view [data-flow="console"] .agentcol__dock { flex: 0 0 auto; max-height: calc(100% - 60px); }
+.console-diagram__resize { position: absolute; right: 12px; margin: 0; width: 64px; min-height: 30px; z-index: 2; }
+@media (min-width: 601px) and (max-width: 1100px) {
+  .console-view .console-grid,
+  .console-view .console-grid:has(.console-collapsible--collapsed),
+  .console-view .console-grid:has(.console-trace.console-collapsible--collapsed):has(.console-tokens.console-collapsible--collapsed) {
+    grid-template-columns: minmax(130px, 15vw) minmax(260px, 1fr) minmax(180px, 25vw) 12px minmax(180px, 25vw);
+  }
+  .console-view .console-grid:has(.console-collapsible--collapsed) { grid-template-columns: clamp(130px, 15vw, 200px) minmax(260px, .6fr) auto minmax(180px, 1fr) auto; }
+  .console-view .console-grid:has(.console-trace.console-collapsible--collapsed):has(.console-tokens.console-collapsible--collapsed) { grid-template-columns: clamp(130px, 15vw, 200px) minmax(260px, 1fr) auto auto; }
+  .console-view .agentcol__dock { max-height: calc(100% - 20px); }
+}
+@media (max-width: 600px) {
+  /* Details otherwise inherits the kit's phone Evidence-first order, placing Send below the whole evidence stack. */
+  .console-agent--standard[data-flow="details"] { order: -2; }
+  .console-view { height: auto; max-height: none; overflow: visible; grid-template-rows: auto auto auto; }
+  .console-intro { overflow: visible; }
+  .console-view .console-grid,
+  .console-view .console-grid:has(.console-collapsible--collapsed),
+  .console-view .console-grid:has(.console-trace.console-collapsible--collapsed):has(.console-tokens.console-collapsible--collapsed) { grid-template-columns: minmax(0, 1fr); }
+  .console-view .console-grid { height: auto; min-height: 0; overflow: visible; grid-template-rows: minmax(100px, auto) minmax(300px, auto) auto auto; }
+  .console-view .console-chat { height: auto; min-height: 300px; }
+  .console-view .console-grid > .console-collapsible:not([data-collapsed="true"]) { height: auto; max-height: 420px; }
+  .console-view .console-collapsible--collapsed { height: auto; max-height: none; }
+  .console-view .console-side { max-height: 230px; }
+  .console-view .agentcol__dock { max-height: none; }
+  .console-view .agentcol__body { flex: 1 1 100px; }
+  .console-view .agentcol__compose { padding: 10px; }
+  .console-view .agentcol__compose .composer { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: 6px; }
+  .console-view .agentcol__compose .composer > input { width: 100%; }
+  .console-view .agentcol__compose .composer > .primary { width: auto; padding-right: 8px; padding-left: 8px; }
+}

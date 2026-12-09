@@ -1,5 +1,11 @@
 import "@testing-library/jest-dom/vitest";
 
+// jsdom does not implement media queries; the shared shell and evidence views use them.
+window.matchMedia = window.matchMedia || ((query) => ({
+  matches: false, media: query, onchange: null,
+  addListener() {}, removeListener() {}, addEventListener() {}, removeEventListener() {}, dispatchEvent() { return false; },
+}));
+
 // React Flow measures the DOM; jsdom has no layout, so give it the few browser APIs it reads.
 class RO { observe() {} unobserve() {} disconnect() {} }
 globalThis.ResizeObserver = globalThis.ResizeObserver || RO;

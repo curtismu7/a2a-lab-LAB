@@ -1,9 +1,9 @@
-// A2A's teaching data for the future shared Console. Inert examples are not run evidence.
+// A2A's teaching layer for the shared Console. These inert mock examples never stand in for run evidence.
 export const A2A_CONSOLE_GUIDE = {
   title: "Delegated agent calls",
   summary: "Ask the generalist to involve a specialist. Token exchange preserves who is acting and for whom; the gateway checks the specialist and permitted scope before routing the A2A request—without sharing the user’s password.",
   steps: [
-    { label: "You choose", text: "Choose a delegation, authorization or refusal scenario: it fills the prompt box and immediately submits it. A custom prompt waits for Send." },
+    { label: "You choose", text: "Pick a delegation, authorization or refusal preset: it fills Chat and immediately submits it once. Typed input waits for Send." },
     { label: "Agents discover", text: "The public Agent Card describes the specialist’s skills and endpoint; it does not grant permission." },
     { label: "Agents delegate", text: "RFC 8693 exchanges issue delegated tokens, preserving the user and nested actor chain." },
     { label: "Gateway decides", text: "The gateway checks the bearer, registry and permitted scope before returning or refusing the specialist call." },
@@ -18,9 +18,9 @@ export const A2A_CONSOLE_GUIDE = {
     { term: "Access token · Carry delegated permission", description: "The specialist presents its delegated bearer. Subject, actor chain, audience and scope are evidence only after the run returns them; example credentials remain placeholders.", example: "GET https://gateway.example/a2a\nAuthorization: Bearer <example-specialists-delegated-token>" },
     { term: "A2A message/send · Return the decision", description: "The gateway receives the A2A call with the delegated bearer. Its returned response determines whether the call was routed or refused; this static example asserts no verdict.", example: "POST https://gateway.example/a2a\nContent-Type: application/json\nAuthorization: Bearer <example-specialists-delegated-token>\n\n{\"jsonrpc\":\"2.0\",\"method\":\"message/send\",\"id\":\"EXAMPLE\",\"params\":{\"message\":{\"role\":\"user\",\"parts\":[{\"kind\":\"text\",\"text\":\"EXAMPLE\"}]}}}" },
   ],
-  modeNote: {
-    mock: "Mock requests, tokens and decisions are simulated by this lab; nothing is a live product-log record.",
-    real: "Real evidence is the configured issuer or gateway's upstream response, not a product-log read. Bearer values remain server-side.",
-  },
   help: { href: "#gate", label: "More about A2A" },
+  modeNote: {
+    mock: "Mock run evidence is simulated by this lab's own issuer, registry and gateway.",
+    real: "Real run evidence is the upstream response received by this lab, not a product-log read.",
+  },
 };

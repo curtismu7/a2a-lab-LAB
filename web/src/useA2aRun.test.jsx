@@ -39,6 +39,13 @@ describe("one existing run across Console and Details", () => {
     expect(result.current.run.decision).toBe("PERMIT");
     expect(result.current.tokens).toHaveLength(2);
     expect(exchangeOne).toHaveBeenCalledTimes(1);
+    let release;
+    exchangeOne.mockReturnValue(new Promise((resolve) => { release = resolve; }));
+    let selection;
+    act(() => { selection = result.current.runManual(1, story.scenarios[0]); });
+    expect(result.current.select("a2a-handoff")).toBeNull();
+    expect(result.current.select("unknown")).toBeNull();
+    await act(async () => { release(success(token1, first, "one")); await selection; });
   });
 
   it("rejects unknown scenarios and clears the run without replaying on reset", async () => {
@@ -99,6 +106,29 @@ describe("stubbed Real failure and manual-step contracts", () => {
     expect(result.current.tokens.some((item) => item.token === token2)).toBe(false);
     expect(result.current.run.hops.map((item) => item.label)).toEqual(["first hop", "retry failure"]);
     expect(runTool).not.toHaveBeenCalled();
+  });
+
+  it("drops both captured tokens after a failed exchange-one retry and permits a sequential rerun", async () => {
+    const { result } = mount();
+    await act(async () => { await result.current.runScenario("a2a-handoff"); });
+    expect(result.current.tokens.map((item) => item.number)).toEqual([1, 2]);
+    exchangeOne.mockResolvedValueOnce({ ok: false, body: { detail: "Issuer unavailable.", hops: [] } });
+    await act(async () => { await result.current.runManual(1, { ...story.scenarios[0], specialist: "rogue-specialist" }); });
+    expect(result.current.tokens).toEqual([]);
+    expect(result.current.run.fail).toBe("Issuer unavailable.");
+    exchangeTwo.mockClear();
+    runTool.mockClear();
+    await act(async () => { await result.current.runManual(3, story.scenarios[0]); });
+    expect(result.current.run.fail).toBe("Run exchange #1 before this step.");
+    expect(exchangeTwo).not.toHaveBeenCalled();
+    expect(runTool).not.toHaveBeenCalled();
+    exchangeOne.mockClear();
+    exchangeTwo.mockClear();
+    await act(async () => { await result.current.select("a2a-handoff"); });
+    expect(exchangeOne).toHaveBeenCalledTimes(1);
+    expect(exchangeTwo).toHaveBeenCalledTimes(1);
+    expect(runTool).toHaveBeenCalledTimes(1);
+    expect(result.current.run.decision).toBe("PERMIT");
   });
 
   it("retains only the issued-token evidence and newest gateway response on each manual retry", async () => {
