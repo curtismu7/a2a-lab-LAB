@@ -117,7 +117,7 @@ function ConsoleIntro({ intro }) {
   </header>;
 }
 
-function Console({ prompts = [], busy = false, onFill, onAsk, agent, labId, run, graph, intro, usedPrompts = [] }) {
+function Console({ prompts = [], busy = false, onFill, onAsk, agent, labId, run, graph, intro, poppyFlow = false, usedPrompts = [] }) {
   const hops = run?.hops || [];
   const firePreset = (text) => {
     if (busy || held) return;
@@ -131,7 +131,8 @@ function Console({ prompts = [], busy = false, onFill, onAsk, agent, labId, run,
   const tokensHeight = useEvidenceHeight(labId, "Active Tokens", tokensCollapsed);
   const rowHeight = Math.max(traceCollapsed ? 44 : traceHeight.height, tokensCollapsed ? 44 : tokensHeight.height);
   // Evidence may be 200px or fully collapsed; keep the mounted Chat, its 160px transcript and own composer usable.
-  const workspaceHeight = Math.max(rowHeight, agent ? 321 : 44);
+  // A desktop starts with room for the composer above the fold; saved/larger evidence still takes its requested height.
+  const workspaceHeight = Math.max(rowHeight, agent ? 420 : 44);
   const sizing = useConsoleWidths(labId, { traceCollapsed, tokensCollapsed });
   const diagram = useDiagramHeight();
   // Every advertised height is the actual canvas height; fitting owns readability at the 160px minimum.
@@ -189,8 +190,9 @@ function Console({ prompts = [], busy = false, onFill, onAsk, agent, labId, run,
         {refusal && <p className="console-refusal" role="status" data-testid="console-refusal"><strong>Refused at {refusal.hop.to}</strong>: {refusal.reason}</p>}
         {!!hops.length && (() => { const p = runProgress({ hops, shown }); return <p className="sr-only" role="status" data-testid="console-progress-status" data-state={p.state}>{p.accessible}</p>; })()}
         <div className="console-diagram__canvas" data-testid="console-diagram-canvas" style={{ height: diagram.height }}>
-          {hops.length ? <TopologyView hops={hops} shown={shown} selected={run?.selected} onSelect={select} graph={graph} JsonView={run?.JsonView} runKey={run?.runKey} futureEdges fitRoutes explain={intro?.node} />
+          {hops.length || graph?.nodes?.length ? <TopologyView hops={hops} shown={shown} selected={run?.selected} onSelect={select} graph={graph} JsonView={run?.JsonView} runKey={run?.runKey} futureEdges fitRoutes poppyFlow={poppyFlow} explain={intro?.node} />
             : <p className="console-empty" data-testid="console-empty-run">Ask the agent a question. Only the steps the run actually reports will appear here.</p>}
+          {!hops.length && graph?.nodes?.length && <p className="console-empty" data-testid="console-empty-run">Ask the agent a question. Only the steps the run actually reports will appear here.</p>}
         </div>
         <div className="console-diagram__resize" role="separator" tabIndex={0} aria-label="Diagram height" aria-orientation="horizontal" aria-valuemin={160} aria-valuemax={720} aria-valuenow={diagram.height} aria-valuetext={`${diagram.height} pixel diagram height`} title="Drag or use arrow keys to resize the diagram" onKeyDown={diagram.onKeyDown} onPointerDown={diagram.onPointerDown}><span aria-hidden="true" /></div>
       </section>
@@ -257,7 +259,7 @@ export default function ConsoleViews(props) {
   return <ConsoleFrame {...props} />;
 }
 
-function ConsoleFrame({ labId, prompts = [], usedPrompts, busy, onFill, onAsk, shellBar = {}, agent, layoutProps = {}, details, overlays, run, graph, intro, externalHeader = false, onViewChange = null }) {
+function ConsoleFrame({ labId, prompts = [], usedPrompts, busy, onFill, onAsk, shellBar = {}, agent, layoutProps = {}, details, overlays, run, graph, intro, poppyFlow = false, externalHeader = false, onViewChange = null }) {
   const [view, go] = useConsoleView(labId);
   const [host] = useState(() => {
     if (typeof document === "undefined") return null;
@@ -291,7 +293,7 @@ function ConsoleFrame({ labId, prompts = [], usedPrompts, busy, onFill, onAsk, s
     <AgentSlotProvider value={attach}>
       {!externalHeader && <ShellBar {...brandedShell} extra={extra} />}
       <div className="ca-view" data-ca-view={view}>
-        {view === "console" ? <Console prompts={prompts} usedPrompts={usedPrompts} busy={busy} onFill={onFill} onAsk={onAsk} labId={labId} agent={slot} run={run} graph={graph} intro={intro} />
+        {view === "console" ? <Console prompts={prompts} usedPrompts={usedPrompts} busy={busy} onFill={onFill} onAsk={onAsk} labId={labId} agent={slot} run={run} graph={graph} intro={intro} poppyFlow={poppyFlow} />
           : (typeof details === "function" ? details(slot) : details)}
       </div>
       {host && createPortal(layout, host)}

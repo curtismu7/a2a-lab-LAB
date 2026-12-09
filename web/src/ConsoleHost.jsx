@@ -3,13 +3,18 @@ import ConsoleViews, { consoleViewKey, nextConsoleStep, startConsoleViewOf } fro
 import AgentColumn from "./agent-run/AgentColumn.jsx";
 import EvidenceColumn from "./agent-run/EvidenceColumn.jsx";
 import useRevealedHops from "./agent-run/useRevealedHops.js";
+import { useMediaQuery } from "./agent-run/FlowControls";
+import TopologyView from "./agent-run/TopologyView.jsx";
+import TokensView from "./agent-run/TokensView.jsx";
+import ConsoleTokenRoles, { MockTokenRoles } from "./ConsoleTokenRoles.jsx";
 import useChatResume from "./agent-run/useChatResume.js";
 import { nowOf } from "./agent-run/nowLine.js";
 import { governanceOf } from "./agent-run/governance.js";
-import { adaptHops, diagramForConsole, explainApiCall, findScenario, promptsFor, replyFor, scenarioForPrompt, unmatchedReply } from "./consoleAdapter.js";
+import { adaptHops, diagramForConsole, explainApiCall, findScenario, mockTokenRoles, promptsFor, replyFor, scenarioForPrompt, unmatchedReply } from "./consoleAdapter.js";
 import Json from "./components/JsonPane.jsx";
 import VerifyMark from "./components/VerifyMark.jsx";
 import { A2A_CONSOLE_GUIDE } from "./consoleGuide.js";
+import { laneStroke } from "./evidence/lanes";
 
 export function openDetailsView({ mount = false } = {}) {
   if (startConsoleViewOf("/a2a-lab/", "console") === "details") return;
@@ -26,19 +31,70 @@ export function openConsoleView(view = "console") {
   if (control && ((view === "console" && control.textContent === "Console view") || (view === "details" && control.textContent === "Show details"))) control.click();
 }
 
+// Desktop and phone extras have separate TopMenu destinations. Preserve the kit's own controls;
+// externalHeader already excludes the lab's recursively supplied shell, so no Fragment traversal
+// or second ViewSwitch implementation belongs in this host.
+export function switchConsoleView({ extra }) {
+  return { node: extra?.node || null, sheet: extra?.sheet || null };
+}
+
 // The hash and explicit history state agree on in-app destinations. Direct ordinary hashes show Details.
 export function viewForHistoryState(state, hash = "") {
   if (hash === "#console") return "console";
   return ["console", "classic", "details"].includes(state?.consoleView) ? state.consoleView : "details";
 }
 /** App owns the engine; this mounted host projects its current run into the shared Console, never a second runner. */
+// A2A's supplied graph uses protocol names rather than the kit's equal-sized Poppy agent/api
+// cards. Translate ONLY those route/layout aliases for this instance; shared supplier bytes,
+// the actual graph's labels and all returned request/response evidence remain unchanged.
+const TOPOLOGY_ACTOR = { specialist: "agent", a2a: "agent", tool: "api" };
+const topologyActor = (id) => TOPOLOGY_ACTOR[id] || id;
+const topologyHop = (hop) => ({ ...hop, from: topologyActor(hop.from), to: topologyActor(hop.to) });
+// Nine desktop-wide actors become unreadable at phone fit (about 3px text).
+// Snake adjacent pairs through five compact rows. The gaps and service columns
+// leave short corridors for the paired request/reply routes without wide detours.
+export const PHONE_TOPOLOGY = {
+  user: { x: 0, y: 0 }, portal: { x: 160, y: 0 },
+  generalist: { x: 0, y: 100 }, idp: { x: 150, y: 100 },
+  gateway: { x: 160, y: 200 }, registry: { x: 0, y: 200 },
+  agent: { x: 0, y: 300 }, idp2: { x: 140, y: 300 },
+  api: { x: 0, y: 400 },
+};
+// The supplier owns its keyboard and pointer range. The host CSS keeps an inner
+// graph tall enough for readable labels when a shorter outer canvas must scroll.
+export function graphForConsoleTopology(graph, phone = false, reference = null) {
+  if (!graph) return null;
+  // Returned evidence omits the reference graph. Keep only those returned actors, but retain
+  // their supplied coordinates rather than silently switching to the generic compact layout.
+  const supplied = new Map((reference?.nodes || []).map((node) => [topologyActor(node.id), node]));
+  return { ...graph,
+    nodes: (graph.nodes || []).map((node) => {
+      const id = topologyActor(node.id);
+      const known = supplied.get(id);
+      const position = node.x != null && node.y != null ? node : known;
+      return { ...node, id, ...(position ? { x: position.x, y: position.y } : {}), ...(phone ? PHONE_TOPOLOGY[id] ?? position ?? { x: 0, y: 0 } : {}) };
+    }),
+    edges: (graph.edges || []).map((edge) => ({ ...edge, source: topologyActor(edge.source), target: topologyActor(edge.target), hop: edge.hop ? topologyHop(edge.hop) : null })),
+  };
+}
+const topologyGraph = graphForConsoleTopology;
+// Both Console and Details must use the graph's actor IDs. Raw specialist/tool
+// endpoints cannot attach to React Flow's aliased agent/api nodes.
+export const hopsForConsoleTopology = (hops) => hops.map(topologyHop);
+
+function A2aTopologyView({ hops, shown, selected, onSelect, graph, runKey, JsonView }) {
+  return <TopologyView hops={hopsForConsoleTopology(hops)} shown={hopsForConsoleTopology(shown)} selected={selected} onSelect={onSelect} graph={graph} JsonView={JsonView} runKey={runKey} futureEdges fitRoutes explain={A2A_CONSOLE_GUIDE.node} />;
+}
+
 export default function ConsoleHost({ controller, story, mode, shellBar, onViewChange, onStartOver, onClear, onScenario, renderDetails, graph }) {
   const { run, tokens, busy, selectedId, runScenario } = controller;
   // App owns history and the shared selector; the mounted kit owns the actual view and agent portal.
   // Keep the kit callback stable: an App tab update is not a new kit view transition.
   const viewCallback = useRef(onViewChange);
   useEffect(() => { viewCallback.current = onViewChange; }, [onViewChange]);
-  const publishView = useCallback((view, extra) => { viewCallback.current?.(view, extra); }, []);
+  const phone = useMediaQuery("(max-width: 600px)");
+  const [consoleView, setConsoleView] = useState(() => startConsoleViewOf("/a2a-lab/", "console"));
+  const publishView = useCallback((view, extra) => { setConsoleView(view); viewCallback.current?.(view, switchConsoleView({ extra })); }, []);
   const [turns, setTurns] = useState([]);
   const [history, setHistory] = useState([]);
   const [draft, setDraft] = useState("");
@@ -46,7 +102,7 @@ export default function ConsoleHost({ controller, story, mode, shellBar, onViewC
   const active = useRef(null);
   const serial = useRef(0);
   const hops = useMemo(() => adaptHops(run?.hops || [], run || {}, mode, tokens), [run, mode, tokens]);
-  const consoleGraph = useMemo(() => diagramForConsole(graph, hops), [graph, hops]);
+  const consoleGraph = useMemo(() => topologyGraph(diagramForConsole(graph, hops), phone, graph), [graph, hops, phone]);
   const [runKey, setRunKey] = useState(`${mode}:empty`);
   const publishedRun = useRef(null);
   const publication = useRef(0);
@@ -125,17 +181,36 @@ export default function ConsoleHost({ controller, story, mode, shellBar, onViewC
     return undefined;
   }, [onClear, clearLocal]);
 
-  const { run: engineRun, tokens: issuedTokens, runScenario: executeScenario, select: chooseScenario, runManual: manualRun, clear: clearRun, ...layoutRest } = controller;
+  const { run: engineRun, ...layoutRest } = controller;
+  // Semantic records attach to the first real returned gateway operation solely for reveal timing.
+  // They never add an operation, network edge or HTTP request/response; Tokens gets this header.
+  const shownRoles = mockTokenRoles(live.shown.some((hop) => hop.n === hops[0]?.n) ? tokens : [], mode);
   const showing = live.shown;
+  const semanticTokens = shownRoles.length ? <MockTokenRoles records={shownRoles} /> : null;
   const selectedTurn = turns.at(-1);
   const agent = <AgentColumn agent={{ initials: "A2", name: "A2A generalist", actingFor: "demoUser" }} status={status} now={nowOf(live)} turns={turns.map((turn) => turn.id === selectedTurn?.id && busy ? { ...turn, steps: showing } : turn)} live={live} composer={{
     kind: "chat", value: draft, onChange: setDraft, running: busy, onSubmit: ask, history,
     suggestions: { items: promptsFor(story) }, placeholder: "Type an existing scenario exactly", maxLength: 500,
     step: { disabled: !nextConsoleStep({ hops, live }), onStep: () => live.stepForward(), title: "Reveal one entry from the current run; sends nothing" },
   }} />;
-  const publicRun = { hops, shown: showing, live, selected, onSelect: setSelected, runKey, JsonView: Json, mode };
+  const publicRun = { hops, live, selected, onSelect: setSelected, runKey, JsonView: Json, mode };
   const flowControls = { revealed: live.revealed, total: live.total, playing: live.playing, held: live.held, speed: live.speed, toggle: live.toggle, replay: live.replay, stepBack: live.stepBack, stepForward: live.stepForward, setSpeed: live.setSpeed };
-  const evidence = <EvidenceColumn hops={hops} shown={showing} started={Boolean(run)} selected={selected} onSelect={setSelected} labId="/a2a-lab/" runKey={runKey} JsonView={Json} onReplay={live.replay} onSkip={live.skip} saveTurns={turns.slice(-1)} working={busy} decision={run ? { outcome: run.error ? "ERROR" : run.decision || (run.stage === "exchange1" ? "EXCHANGE COMPLETE" : "IN PROGRESS"), text: run.error ? run.fail : run.reason } : null} flowControls={flowControls} />;
-  return <div data-empty={!hops.length} style={{ display: "contents" }}><ConsoleViews labId="/a2a-lab/" externalHeader onViewChange={publishView} intro={A2A_CONSOLE_GUIDE} prompts={promptsFor(story)} usedPrompts={history} busy={busy} onFill={setDraft} onAsk={ask} shellBar={shellBar} agent={agent} run={publicRun} graph={consoleGraph} layoutProps={{ ...layoutRest, labId: "/a2a-lab/", onStartOver: clear, evidence }} details={(slot) => <div className="console-details"><div className="page-status"><VerifyMark id="a2a-lab" /></div>{renderDetails(slot, { run, hops: showing })}</div>} /></div>;
+  const localRefusal = !hops.length && run?.decision === "DENY" ? <span className="console-refusal a2a-local-refusal" data-testid="console-refusal" role="status">
+    <strong>Refused before the gateway: {run.code}</strong>
+    <span>{run.reason}</span>
+    <span><strong>Locally computed exchange #1:</strong> User: {run.user} · actor: {run.act?.sub} · scope: {run.scope}. <code>act={JSON.stringify(run.act)}</code></span>
+    <span>No issuer or gateway HTTP request is claimed from this local computation. No bearer or request was sent to the gateway; no run token or hop is retained.</span>
+  </span> : null;
+  // The provider's ordinary Evidence fitting excludes supplied geometry. A2A uses the documented
+  // view slot to enable its measured route fitting without changing any pinned supplier source.
+  const evidence = <EvidenceColumn hops={hops} shown={showing} started={Boolean(run)} lead={localRefusal} graph={consoleGraph} viewContent={{
+    topology: <A2aTopologyView hops={hops} shown={showing} selected={selected} onSelect={setSelected} graph={consoleGraph} JsonView={Json} runKey={runKey} />,
+    // The kit's generic no-hop branch is a pre-run starter. This returned refusal still needs
+    // the real TokensView's empty state, without a fabricated hop to get past that branch.
+    tokens: !hops.length && !run ? undefined : <>{semanticTokens}<TokensView shown={showing} selected={selected} onSelect={setSelected} JsonView={Json} /></>,
+  }} selected={selected} onSelect={setSelected} labId="/a2a-lab/" runKey={runKey} JsonView={Json} onReplay={live.replay} onSkip={live.skip} saveTurns={turns.slice(-1)} working={busy} decision={run ? { outcome: run.error ? "ERROR" : run.decision || (run.stage === "exchange1" ? "EXCHANGE COMPLETE" : "IN PROGRESS"), text: run.error ? run.fail : run.reason } : null} flowControls={flowControls} />;
+  // A concrete host wrapper keeps data-empty effective on every descendant; display:contents
+  // also lost the fourth supplied teaching step in Chrome's layout, not just its own box.
+  return <div className="a2a-console-host" data-empty={!hops.length} style={{ "--console-reference-lane": laneStroke("portal") }}><ConsoleTokenRoles records={shownRoles} consoleView={consoleView} runKey={runKey} shownKey={showing.map((hop) => hop.n).join(",")} /><ConsoleViews labId="/a2a-lab/" externalHeader onViewChange={publishView} intro={{ ...A2A_CONSOLE_GUIDE, summary: <><span data-testid="a2a-header-summary">{A2A_CONSOLE_GUIDE.summary}</span>{localRefusal}</>, step: explainApiCall }} prompts={promptsFor(story)} usedPrompts={history} busy={busy} onFill={setDraft} onAsk={ask} shellBar={shellBar} agent={agent} run={{ ...publicRun, shown: hopsForConsoleTopology(showing), hops: hopsForConsoleTopology(hops) }} graph={consoleGraph} layoutProps={{ ...layoutRest, labId: "/a2a-lab/", onStartOver: clear, evidence }} details={(slot) => <div className="console-details"><div className="page-status"><VerifyMark id="a2a-lab" /></div>{renderDetails(slot, { run, hops: showing })}</div>} /></div>;
 
 }
