@@ -51,14 +51,17 @@ const TOPOLOGY_ACTOR = { specialist: "agent", a2a: "agent", tool: "api" };
 const topologyActor = (id) => TOPOLOGY_ACTOR[id] || id;
 const topologyHop = (hop) => ({ ...hop, from: topologyActor(hop.from), to: topologyActor(hop.to) });
 // Nine desktop-wide actors become unreadable at phone fit (about 3px text).
-// A single column also keeps paired request/reply detours inside the narrow canvas.
-export const PHONE_TOPOLOGY_Y = {
-  user: 0, portal: 130,
-  generalist: 260, idp: 390,
-  gateway: 520, registry: 650,
-  agent: 780, idp2: 910,
-  api: 1040,
+// Snake adjacent pairs through five compact rows. The gaps and service columns
+// leave short corridors for the paired request/reply routes without wide detours.
+export const PHONE_TOPOLOGY = {
+  user: { x: 0, y: 0 }, portal: { x: 160, y: 0 },
+  generalist: { x: 0, y: 100 }, idp: { x: 150, y: 100 },
+  gateway: { x: 160, y: 200 }, registry: { x: 0, y: 200 },
+  agent: { x: 0, y: 300 }, idp2: { x: 140, y: 300 },
+  api: { x: 0, y: 400 },
 };
+// The supplier owns its keyboard and pointer range. The host CSS keeps an inner
+// graph tall enough for readable labels when a shorter outer canvas must scroll.
 export function graphForConsoleTopology(graph, phone = false, reference = null) {
   if (!graph) return null;
   // Returned evidence omits the reference graph. Keep only those returned actors, but retain
@@ -69,7 +72,7 @@ export function graphForConsoleTopology(graph, phone = false, reference = null) 
       const id = topologyActor(node.id);
       const known = supplied.get(id);
       const position = node.x != null && node.y != null ? node : known;
-      return { ...node, id, ...(position ? { x: position.x, y: position.y } : {}), ...(phone ? { x: 0, y: PHONE_TOPOLOGY_Y[id] ?? position?.y ?? 0 } : {}) };
+      return { ...node, id, ...(position ? { x: position.x, y: position.y } : {}), ...(phone ? PHONE_TOPOLOGY[id] ?? position ?? { x: 0, y: 0 } : {}) };
     }),
     edges: (graph.edges || []).map((edge) => ({ ...edge, source: topologyActor(edge.source), target: topologyActor(edge.target), hop: edge.hop ? topologyHop(edge.hop) : null })),
   };

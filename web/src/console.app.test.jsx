@@ -440,12 +440,12 @@ describe("published ConsoleViews integration", () => {
     const phone = graphForConsoleTopology(graph, true);
     expect(phone.nodes.map((node) => node.id)).toEqual(desktop.nodes.map((node) => node.id));
     expect(phone.edges).toEqual(desktop.edges);
-    expect(phone.nodes.every((node) => node.x === 0)).toBe(true);
-    expect(phone.nodes.map((node) => node.y)).toEqual([0, 130, 260, 520, 780, 1040, 390, 650, 910]);
-    expect(Math.max(...phone.nodes.map((node) => node.y))).toBe(1040);
+    expect(phone.nodes.map((node) => node.x)).toEqual([0, 160, 0, 160, 0, 0, 150, 0, 140]);
+    expect(phone.nodes.map((node) => node.y)).toEqual([0, 0, 100, 200, 300, 400, 100, 200, 300]);
+    expect(Math.max(...phone.nodes.map((node) => node.y))).toBe(400);
     const returnedOnly = graphForConsoleTopology({ nodes: graph.nodes.map(({ id, label }) => ({ id, label })), edges: graph.edges }, true, graph);
-    expect(returnedOnly.nodes.filter((node) => node.id === "agent")[0].y).toBe(780);
-    expect(returnedOnly.nodes.filter((node) => node.id === "generalist")[0].y).toBe(260);
+    expect(returnedOnly.nodes.filter((node) => node.id === "agent")[0]).toMatchObject({ x: 0, y: 300 });
+    expect(returnedOnly.nodes.filter((node) => node.id === "generalist")[0]).toMatchObject({ x: 0, y: 100 });
     expect(desktop.nodes).toEqual(graph.nodes);
     expect(graphForConsoleTopology(null, true)).toBeNull();
   });
@@ -459,7 +459,7 @@ describe("published ConsoleViews integration", () => {
   it("sizes the guide and empty diagram to their content instead of stretching them into blank rows", async () => {
     const { readFileSync } = await import("node:fs");
     const css = readFileSync("src/console-followup.css", "utf8");
-    expect(css).toMatch(/main\.console-view \{[\s\S]*grid-template-rows:\s*auto auto minmax\(200px, 1fr\)/);
+    expect(css).toMatch(/main\.console-view \{[\s\S]*grid-template-rows:\s*max-content max-content minmax\(200px, 1fr\)/);
     expect(css).toMatch(/main\.console-view \.console-intro \{ min-height: fit-content/);
     expect(css).toMatch(/grid-template-areas: "intro intro" "summary summary" "guide guide" "journey journey"/);
     expect(css).toMatch(/@media \(min-width: 601px\) and \(max-height: 700px\)/);
@@ -467,17 +467,42 @@ describe("published ConsoleViews integration", () => {
     expect(css).toMatch(/\.console-chat > \.ca-slot > \.work\.console-view \{[^}]*height: auto/);
     expect(css).not.toMatch(/main\.console-view \.console-summary,\s*\n/);
     // A neutral supplied graph is content, not an empty zero-height grid row (real-browser regression).
-    expect(css).toMatch(/\[data-empty="true"\] main\.console-view \.console-diagram__canvas \{ height: 162px !important; min-height: 162px; grid-template-rows: auto minmax\(128px, 1fr\) auto; \}/);
-    expect(css).toMatch(/@media \(max-width: 600px\) \{[\s\S]*\[data-empty="true"\] main\.console-view \.console-diagram__canvas \{ height: 1170px !important; min-height: 1170px;/);
+    expect(css).not.toMatch(/main\.console-view \.console-diagram__canvas[^{]*\{[^}]*height:\s*\d+px\s*!important/);
     expect(css).toMatch(/@media \(max-width: 600px\) \{[\s\S]*main\.console-view \{ height: auto;/);
     expect(css).toMatch(/@media \(max-width: 600px\) \{[\s\S]*grid-template-rows: auto auto auto;/);
-    expect(css).toMatch(/main\.console-view \.console-diagram__canvas \{ height: 1170px !important; min-height: 1170px;/);
+    expect(css).toMatch(/main\.console-view \.console-diagram__canvas \{ min-height: 60px;/);
+    expect(css).toMatch(/\[data-empty="true"\] main\.console-view \.console-diagram__canvas \{ min-height: 60px; grid-template-rows: auto minmax\(226px, 1fr\) auto; overflow-y: auto;/);
+    expect(css).toMatch(/:not\(:has\(\.console-empty\)\) \{ min-height: 60px; grid-template-rows: auto minmax\(206px, 1fr\); overflow-y: auto;/);
+    expect(css).toMatch(/@media \(max-width: 600px\) \{[\s\S]*main\.console-view \.console-diagram__canvas \{ min-height: 60px; grid-template-rows: auto minmax\(460px, 1fr\) auto; overflow-y: auto;/);
+    expect(css).toMatch(/@media \(max-width: 600px\) \{[\s\S]*main\.console-view \.console-diagram \.tp-canvas \{ min-height: 460px;/);
     expect(css).not.toMatch(/main\.console-view \.console-diagram__resize \{ display: none/);
     render(<App />);
     expect(await screen.findByTestId("turns")).toBeEmptyDOMElement();
     expect(document.querySelector('[data-empty="true"]')).toBeInTheDocument();
     expect(screen.getByTestId("composer-input")).toBeInTheDocument();
     expect(exchangeOne).not.toHaveBeenCalled();
+  });
+
+  it("changes the rendered diagram height after a run and after Reset", async () => {
+    render(<App />);
+    await screen.findByTestId("composer-input");
+    const separator = () => screen.getByRole("separator", { name: "Diagram height" });
+    const canvas = () => screen.getByTestId("console-diagram-canvas");
+    const initial = Number(separator().getAttribute("aria-valuenow"));
+    fireEvent.keyDown(separator(), { key: "ArrowDown" });
+    expect(canvas()).toHaveStyle({ height: `${initial + 40}px` });
+    fireEvent.click(screen.getByTestId("console-prompt-a2a-handoff"));
+    await screen.findByTestId("console-progress-status");
+    const before = Number(separator().getAttribute("aria-valuenow"));
+    fireEvent.keyDown(separator(), { key: "ArrowDown" });
+    expect(separator()).toHaveAttribute("aria-valuenow", String(before + 40));
+    expect(canvas()).toHaveStyle({ height: `${before + 40}px` });
+    const resetHeight = before + 40;
+    fireEvent.click(screen.getByTestId("reset"));
+    await waitFor(() => expect(document.querySelector(".a2a-console-host")).toHaveAttribute("data-empty", "true"));
+    expect(canvas()).toHaveStyle({ height: `${resetHeight}px` });
+    fireEvent.keyDown(separator(), { key: "ArrowUp" });
+    expect(canvas()).toHaveStyle({ height: `${resetHeight - 40}px` });
   });
 
   it("opens the full reference Diagram rather than the returned-only Console request flow", async () => {

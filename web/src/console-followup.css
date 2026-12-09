@@ -66,20 +66,22 @@ main.console-view {
   height: calc(100dvh - var(--console-shell-height) - var(--console-page-inset));
   max-height: calc(100dvh - var(--console-shell-height) - var(--console-page-inset));
   display: grid;
-  grid-template-rows: auto auto minmax(200px, 1fr);
+  grid-template-rows: max-content max-content minmax(200px, 1fr);
   overflow: visible;
   padding: 8px 16px 0;
 }
 main.console-view .console-intro { min-height: fit-content; margin-bottom: 8px; }
 main.console-view .console-diagram { position: relative; min-height: 0; margin-bottom: 8px; padding: 8px; overflow: visible; }
-[data-empty="true"] main.console-view .console-diagram__canvas { height: 162px !important; min-height: 162px; grid-template-rows: auto minmax(128px, 1fr) auto; }
+/* At very short heights the reference and returned graphs need different readable
+   floors. The panel stays at the hook's exact height and scrolls its inner graph. */
+[data-empty="true"] main.console-view .console-diagram__canvas { min-height: 60px; grid-template-rows: auto minmax(226px, 1fr) auto; overflow-y: auto; overscroll-behavior: contain; }
 /* The neutral graph is already resizable; do not remove its height control. */
 main.console-view .console-diagram [data-testid="console-empty-run"] { margin: 0; padding: 2px 0 0; font-size: 12px; line-height: 1.3; }
 main.console-view .console-diagram__canvas { min-height: 60px; }
 main.console-view .console-diagram__resize { position: static; width: auto; margin: 0 -8px -8px; min-height: 16px; }
 main.console-view .console-api-guide:empty { display: none; }
-main.console-view .console-flow-legend { margin-bottom: 2px; }
-main.console-view .console-flow-legend > summary { min-height: 26px; }
+main.console-view .console-flow-legend { margin: 0 0 2px; }
+main.console-view .console-flow-legend > summary { min-height: 18px; line-height: 1.25; }
 main.console-view .console-grid { height: 100%; min-height: 0; }
 main.console-view .console-chat__head { min-height: 0; }
 main.console-view .console-chat__head .console-label { min-height: 34px; padding-top: 4px; padding-bottom: 4px; }
@@ -89,7 +91,7 @@ main.console-view .console-side > .console-label { min-height: 34px; padding-top
 main.console-view [data-flow="console"] .agentcol__dock { min-height: 0; max-height: none; }
 main.console-view [data-flow="console"] .agentcol__compose { padding: 8px 12px; }
 @media (min-width: 601px) {
-  main.console-view .console-diagram__canvas:not(:has(.console-empty)) { height: 176px !important; min-height: 176px; }
+  main.console-view .console-diagram__canvas:not(:has(.console-empty)) { min-height: 60px; grid-template-rows: auto minmax(206px, 1fr); overflow-y: auto; overscroll-behavior: contain; }
   main.console-view .console-intro__head { flex-wrap: nowrap; align-items: baseline; }
   main.console-view .console-title { font-size: 24px; }
   main.console-view .console-summary { margin: 2px 0 6px; }
@@ -105,7 +107,7 @@ main.console-view [data-flow="console"] .agentcol__compose { padding: 8px 12px; 
 /* A short viewport cannot contain all teaching content, a non-clipped graph and
    a usable Chat. Let the page grow instead of collapsing either one to zero. */
 @media (min-width: 601px) and (max-height: 700px) {
-  main.console-view { height: auto; min-height: calc(100dvh - var(--console-shell-height) - var(--console-page-inset)); max-height: none; grid-template-rows: auto auto minmax(200px, auto); }
+  main.console-view { height: auto; min-height: calc(100dvh - var(--console-shell-height) - var(--console-page-inset)); max-height: none; grid-template-rows: max-content max-content minmax(200px, auto); }
   main.console-view .console-diagram { min-height: fit-content; }
   main.console-view .console-grid { height: 200px; min-height: 200px; }
 }
@@ -143,14 +145,13 @@ main.console-view [data-flow="console"] .agentcol__compose { padding: 8px 12px; 
   .console-view .agentcol__dock { max-height: calc(100% - 20px); }
 }
 @media (max-width: 600px) {
-  /* The nine reference actors and the returned-only actors share one content-height
-     phone canvas. Never shrink it to the kit's width-based 360px initial state. */
-  [data-empty="true"] main.console-view .console-diagram__canvas { height: 1170px !important; min-height: 1170px; }
+  /* The host's two-column phone projection remains readable as the kit's height
+     control changes the rendered canvas. No fixed host height defeats that control. */
   /* Details otherwise inherits the kit's phone Evidence-first order, placing Send below the whole evidence stack. */
   .console-agent--standard[data-flow="details"] { order: -2; }
   main.console-view { height: auto; min-height: calc(100dvh - var(--console-shell-height) - var(--console-page-inset)); max-height: none; overflow: visible; grid-template-rows: auto auto auto; padding: 8px 10px 0; }
   main.console-view .console-grid { order: 2; }
-  main.console-view .console-diagram { order: 3; margin-bottom: 0; }
+  main.console-view .console-diagram { order: 3; margin-bottom: 0; overflow: hidden; }
   main.console-view .console-title { font-size: 24px; }
   main.console-view .console-intro__head { gap: 2px 10px; }
   main.console-view .console-summary { max-width: 100%; margin: 4px 0 6px; font-size: 13px; }
@@ -165,7 +166,14 @@ main.console-view [data-flow="console"] .agentcol__compose { padding: 8px 12px; 
   main.console-view .console-journey li strong { font-size: 12px; }
   main.console-view .console-journey li::before { top: 6px; left: 9px; }
   main.console-view .console-api-guide { margin-top: 0; padding-top: 0; border-top: 0; }
-  main.console-view .console-diagram__canvas { height: 1170px !important; min-height: 1170px; }
+  main.console-view .console-diagram > .console-label { min-height: 20px; padding-bottom: 4px; }
+  /* Preserve the hook's real 160–720px painted range. The diagram itself stays
+     large enough for readable labels and complete routes; the shorter outer
+     canvas scrolls that region rather than shrinking its actors below 9px. */
+  main.console-view .console-diagram__canvas { min-height: 60px; grid-template-rows: auto minmax(460px, 1fr) auto; overflow-y: auto; overscroll-behavior: contain; }
+  main.console-view .console-diagram .tp-canvas { min-height: 460px; }
+  main.console-view .console-diagram .tp-node[data-console="true"] .tp-node__name { font-size: 18px; }
+  main.console-view .console-diagram .tp-node[data-console="true"] .tp-node__sub { font-size: 14px; }
   .console-view .console-grid,
   .console-view .console-grid:has(.console-collapsible--collapsed),
   .console-view .console-grid:has(.console-trace.console-collapsible--collapsed):has(.console-tokens.console-collapsible--collapsed) { grid-template-columns: minmax(0, 1fr); }
