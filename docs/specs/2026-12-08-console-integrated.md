@@ -1,6 +1,6 @@
 # A2A published ConsoleViews integration
 
-**Status:** final browser verification in flight; committed-diff review and matching-head CI pending · **Owner:** curtismu7 · **Tier:** 2 · **Base:** A2A `718cb07` (current `main`, including #58/#59) · **Supplier:** AI-DEMO-Standalone `2a9733c8` (#1243 merge, current `main`)
+**Status:** browser and local gate verified; committed-diff review and matching-head CI pending · **Owner:** curtismu7 · **Tier:** 2 · **Base:** A2A `718cb07` (current `main`, including #58/#59) · **Supplier:** AI-DEMO-Standalone `2a9733c8` (#1243 merge, current `main`)
 
 ## Goal
 Open A2A on the published shared `ConsoleViews`; Show details reveals the shared Agent + Evidence views of the same draft, conversation and returned run. Keep the lab's scenarios, branding, full reference diagram and protocol evidence without a substitute Console, token viewer or auto-run.
@@ -19,7 +19,9 @@ Open A2A on the published shared `ConsoleViews`; Show details reveals the shared
 - Desktop 1600×1000 light/dark startup has no horizontal overflow or browser errors; all nine actors measure 150–190px at 14px text and fit in the 240px canvas. Send ends at y=967.
 - **Criterion 7 passes on phone:** at 375×812 light/dark, Send ends at y=765.140625. The lab-owned three-row projection gives all nine actors complete visible names; the shared fit keeps the 12px actor labels at scale 0.85 (10.2px) and contains every actor in the 200px canvas. All four guide explanations are visible without disclosure, in their native order, and no horizontal page overflow or browser errors occur.
 - Full suite: 126 server tests, 1,249 web tests with one skipped, and 22 script tests passed. Production build passed with the existing large-chunk warning; `PORT=7705 npm run doctor` passed. The Air was unreachable (SSH timeout), so these checks ran locally.
-- Independent exact-committed-diff review and CI for the final PR head remain pending. No merge, deployment or submodule pin has occurred.
+- Returned-evidence positions are lab-owned: desktop Specialist `(390,145)` / Tool `(1020,145)`, phone Specialist `(0,140)` / Tool `(201,140)`, and returned-only tablet Specialist `(0,0)` / Tool `(201,0)`. Only gateway→tool edges carrying `edge.hop` trigger the returned arrangement; neutral `hop: null` references and unrelated refusals do not. Fresh 1100, 1000, 901 and 601px light/dark runs settle at `data-fit="true"` with all actors and captions inside the unchanged 200px canvas, including the phone→tablet transition. Desktop/phone coordinates were not changed.
+- The complete strict browser lifecycle matrix passed **403 checks / 26 screenshots / zero page errors**. It covers initial startup and actual Reset at 1600×1000 and 375×812 in both themes, all nine actors and four guide texts, preset/Send/Step, returned permit and denial evidence, local no-handoff and protocol refusals, Details navigation, stubbed Real errors, and 601–1100px fit/containment. Browser screenshots were inspected after adding guards against capturing stale conversations or still-working turns; the required phone composer remains visible at 375×812 in both themes.
+- Local `.git` Gitleaks 8.30.1 scanned 131 commits with no leaks; whitespace, attribution, supplier-byte and UI-standard checks pass. Independent exact-committed-diff review and CI for the final PR head remain pending. No merge, deployment or submodule pin has occurred.
 
 ## Unhappy paths
 - Unknown/missing prompt or mode: no API action; explain the choice or keep actions unavailable.

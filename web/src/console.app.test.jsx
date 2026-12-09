@@ -10,6 +10,7 @@ vi.mock("./components/PolicyGate", () => ({ default: () => <div data-testid="lab
 vi.mock("./components/DiagramTab", () => ({ default: () => <div data-testid="full-diagram" /> }));
 import App from "./App.jsx";
 import { graphForConsoleTopology, hopsForConsoleTopology, switchConsoleView, viewForHistoryState } from "./ConsoleHost.jsx";
+import { routeArrows } from "./agent-run/TopologyView.jsx";
 import { getJson, exchangeOne, exchangeTwo, runTool, resetWorkspace } from "./api.js";
 
 const STORY = { vertical: "airlines", verticals: ["airlines"], intro: "intro", title: "A2A", talkTrack: [], tools: [],
@@ -432,9 +433,10 @@ describe("published ConsoleViews integration", () => {
   });
 
   it("rearranges only the compact supplied-graph geometry without changing actors or routes", () => {
+    const neutral = { user: [0, 0], portal: [190, 0], generalist: [390, 0], gateway: [600, 0], agent: [810, 0], api: [1020, 0], idp: [390, 145], registry: [600, 145], idp2: [810, 145] };
     const graph = {
-      nodes: ["user", "portal", "generalist", "gateway", "agent", "api", "idp", "registry", "idp2"].map((id, i) => ({ id, label: id, x: i * 190, y: i > 5 ? 145 : 0 })),
-      edges: [{ source: "user", target: "portal", hop: null }, { source: "api", target: "idp2", hop: null }],
+      nodes: Object.entries(neutral).map(([id, [x, y]]) => ({ id, label: id, x, y })),
+      edges: [{ source: "user", target: "portal", hop: null }, { source: "api", target: "idp2", hop: null }, { source: "gateway", target: "tool", hop: null }],
     };
     const desktop = graphForConsoleTopology(graph, false);
     const phone = graphForConsoleTopology(graph, true);
@@ -449,8 +451,45 @@ describe("published ConsoleViews integration", () => {
     const returnedOnly = graphForConsoleTopology({ nodes: graph.nodes.map(({ id, label }) => ({ id, label })), edges: graph.edges }, true, graph);
     expect(returnedOnly.nodes.filter((node) => node.id === "agent")[0]).toMatchObject({ x: 0, y: 140 });
     expect(returnedOnly.nodes.filter((node) => node.id === "generalist")[0]).toMatchObject({ x: 201, y: 0 });
+    // A selected run can retain the specialist -> api / registry branch from the neutral map.
+    // Every resulting actor must join the same three compact rows, not retain a desktop x/y.
+    const returnedGraph = {
+      nodes: [{ id: "specialist" }, { id: "gateway" }, { id: "registry" }, { id: "tool" }],
+      edges: [{ source: "gateway", target: "tool", label: "Tool dispatch", hop: { n: 3 } }],
+    };
+    const returned = graphForConsoleTopology(returnedGraph, true, graph);
+    expect(Object.fromEntries(returned.nodes.map((node) => [node.id, { x: node.x, y: node.y }]))).toEqual({
+      agent: { x: 0, y: 140 }, gateway: { x: 100.5, y: 70 }, registry: { x: 201, y: 70 }, api: { x: 201, y: 140 },
+    });
+    // Special cases are scoped to a real returned tool hop; neutral reference edges never move.
+    expect(new Set(returned.nodes.map((node) => `${node.x},${node.y}`)).size).toBe(returned.nodes.length);
+    const tablet = graphForConsoleTopology(returnedGraph, true, graph, true);
+    const tabletPositions = Object.fromEntries(tablet.nodes.map((node) => [node.id, node]));
+    expect(tabletPositions.agent).toMatchObject({ x: 0, y: 0 });
+    expect(tabletPositions.api).toMatchObject({ x: 201, y: 0 });
+    // Desktop neighbours keep the tool caption inside; compact routes have bounded detours.
+    for (const compact of [false, true]) {
+      const projected = graphForConsoleTopology(returnedGraph, compact, graph, compact);
+      const positions = Object.fromEntries(projected.nodes.map((node) => [node.id, { ...node, width: compact ? 97 : 150, height: node.id === "gateway" ? 40 : 54 }]));
+      const hops = hopsForConsoleTopology([
+        { n: 1, from: "gateway", to: "registry" },
+        { n: 2, from: "specialist", to: "gateway" },
+        { n: 3, from: "gateway", to: "tool" },
+      ]);
+      expect(positions.agent).toMatchObject(compact ? { x: 0, y: 0 } : { x: 390, y: 145 });
+      expect(positions.api).toMatchObject(compact ? { x: 201, y: 0 } : { x: 1020, y: 145 });
+      const routes = routeArrows(hops, positions, compact ? { width: 97, height: 54 } : { width: 150, height: 56 });
+      expect(routes[1].sag).toBeUndefined();
+      expect(["r", "b"]).toContain(routes[1].s);
+      if (compact && routes[2].sag !== undefined) expect(routes[2].sag).toBeLessThanOrEqual(74);
+      else expect(routes[2]).toEqual({ s: "r", t: "l" });
+    }
     expect(phone.nodes.filter((node) => ["idp", "idp2", "registry"].includes(node.id)).map((node) => node.label)).toEqual(["Identity #1", "Registry", "Identity #2"]);
     expect(desktop.nodes).toEqual(graph.nodes);
+    // Neutral reference routes have no returned hop and must retain their original geometry.
+    const neutralReturned = graphForConsoleTopology({ nodes: [], edges: [{ source: "gateway", target: "tool", hop: null }] }, false, graph);
+    expect(neutralReturned.nodes).toEqual([]);
+    expect(neutralReturned.edges[0]).toMatchObject({ source: "gateway", target: "api", hop: null });
     expect(graphForConsoleTopology(null, true)).toBeNull();
   });
 

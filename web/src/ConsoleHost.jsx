@@ -58,19 +58,22 @@ export const PHONE_TOPOLOGY = {
   idp: { x: 0, y: 70 }, gateway: { x: 100.5, y: 70 }, registry: { x: 201, y: 70 },
   agent: { x: 0, y: 140 }, idp2: { x: 100.5, y: 140 }, api: { x: 201, y: 140 },
 };
-// The supplier owns its keyboard and pointer range. The host CSS keeps an inner
-// graph tall enough for readable labels when a shorter outer canvas must scroll.
-export function graphForConsoleTopology(graph, phone = false, reference = null) {
+export function graphForConsoleTopology(graph, compact = false, reference = null, tablet = false) {
   if (!graph) return null;
   // Returned evidence omits the reference graph. Keep only those returned actors, but retain
   // their supplied coordinates rather than silently switching to the generic compact layout.
   const supplied = new Map((reference?.nodes || []).map((node) => [topologyActor(node.id), node]));
+  const toolCall = graph.edges?.some((edge) => edge.hop && topologyActor(edge.source) === "gateway" && topologyActor(edge.target) === "api");
+  const actorX = supplied.get("idp")?.x ?? 390;
+  // Desktop keeps neighbouring actors at the neutral graph's second row. Phone keeps
+  // its lower corners; a returned tablet graph uses two rows with captions above/below.
+  const toolX = supplied.get("api")?.x ?? (compact ? PHONE_TOPOLOGY.api.x : 1020);
   return { ...graph,
     nodes: (graph.nodes || []).map((node) => {
       const id = topologyActor(node.id);
       const known = supplied.get(id);
       const position = node.x != null && node.y != null ? node : known;
-      return { ...node, ...(phone && PHONE_LABEL[id] ? { label: PHONE_LABEL[id] } : {}), id, ...(position ? { x: position.x, y: position.y } : {}), ...(phone ? PHONE_TOPOLOGY[id] ?? position ?? { x: 0, y: 0 } : {}) };
+      return { ...node, ...(compact && PHONE_LABEL[id] ? { label: PHONE_LABEL[id] } : {}), id, ...(position ? { x: position.x, y: position.y } : {}), ...(toolCall && id === "agent" ? { x: actorX, y: supplied.get("idp")?.y ?? 145 } : {}), ...(toolCall && id === "api" ? { x: toolX, y: supplied.get("idp")?.y ?? 145 } : {}), ...(compact ? PHONE_TOPOLOGY[id] ?? position ?? { x: 0, y: 0 } : {}), ...(toolCall && tablet && id === "agent" ? PHONE_TOPOLOGY.user : {}), ...(toolCall && tablet && id === "api" ? PHONE_TOPOLOGY.generalist : {}) };
     }),
     edges: (graph.edges || []).map((edge) => ({ ...edge, source: topologyActor(edge.source), target: topologyActor(edge.target), hop: edge.hop ? topologyHop(edge.hop) : null })),
   };
@@ -90,7 +93,8 @@ export default function ConsoleHost({ controller, story, mode, shellBar, onViewC
   // Keep the kit callback stable: an App tab update is not a new kit view transition.
   const viewCallback = useRef(onViewChange);
   useEffect(() => { viewCallback.current = onViewChange; }, [onViewChange]);
-  const phone = useMediaQuery("(max-width: 1100px)");
+  const compact = useMediaQuery("(max-width: 1100px)");
+  const tablet = useMediaQuery("(min-width: 601px) and (max-width: 1100px)");
   const [consoleView, setConsoleView] = useState(() => startConsoleViewOf("/a2a-lab/", "console"));
   const publishView = useCallback((view, extra) => { setConsoleView(view); viewCallback.current?.(view, switchConsoleView({ extra })); }, []);
   const [turns, setTurns] = useState([]);
@@ -100,7 +104,7 @@ export default function ConsoleHost({ controller, story, mode, shellBar, onViewC
   const active = useRef(null);
   const serial = useRef(0);
   const hops = useMemo(() => adaptHops(run?.hops || [], run || {}, mode, tokens), [run, mode, tokens]);
-  const consoleGraph = useMemo(() => topologyGraph(diagramForConsole(graph, hops), phone, graph), [graph, hops, phone]);
+  const consoleGraph = useMemo(() => topologyGraph(diagramForConsole(graph, hops), compact, graph, tablet), [graph, hops, compact, tablet]);
   const [runKey, setRunKey] = useState(`${mode}:empty`);
   const publishedRun = useRef(null);
   const publication = useRef(0);
