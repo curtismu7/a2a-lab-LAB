@@ -14,19 +14,29 @@ export const promptsFor = (story) => (story?.scenarios || []).map((scenario) => 
 export const unmatchedReply = (story) => `Choose one of the existing scenarios exactly as listed:\n${promptsFor(story).map((prompt) => `• ${prompt.text}`).join("\n")}`;
 export const findScenario = (story, id) => story?.scenarios?.find((scenario) => scenario.id === id) || null;
 
-// Only the run supplies evidence edges. The complete request map remains the diagram-studio reference map.
-const ACTOR = { agent: ["Agent", "agent"], idp: ["Identity provider", "idp"], upstream: ["Upstream service", "api"], gateway: ["Gateway", "gateway"], registry: ["Agent registry", "registry"], tool: ["Tool", "api"], specialist: ["Specialist agent", "agent"] };
+// Before a run, the supplied request map is neutral geometry with no evidence hop.
+// Once returned hops exist, only those supply evidence edges; the full reference stays in Diagram.
+const ACTOR = { agent: ["Agent", "agent"], generalist: ["Main Agent", "actor"], idp: ["Identity provider", "idp"], idp2: ["Identity provider", "idp"], upstream: ["Upstream service", "api"], gateway: ["Gateway", "gateway"], registry: ["Agent registry", "registry"], tool: ["Tool", "api"], specialist: ["Specialist agent", "agent"], a2a: ["Specialist agent", "agent"], mcp: ["Tool", "api"] };
+// Console keeps the supplied A2A geometry. A2aTopologyView applies the separate
+// specialist -> agent / tool -> api kit layout aliases at its own render boundary.
+const CONSOLE_ACTOR = { agent: "generalist", a2a: "agent", mcp: "tool" };
+const consoleActor = (id) => CONSOLE_ACTOR[id] || id;
 export function diagramForConsole(graph, hops = []) {
   if (!graph) return null;
   const { steps, ...rest } = graph;
   const labels = new Map((graph.nodes || []).map(({ id, label }) => [id, label]));
   const returned = hops.filter((hop) => hop && hop.from !== hop.to && hop.verdict !== "skip");
   const nodes = [];
-  for (const hop of returned) for (const id of [hop.from, hop.to]) if (id && !nodes.some((node) => node.id === id)) {
-    const [label, group] = ACTOR[id] || [String(id), "neutral"];
-    nodes.push({ id, label: labels.get(id) || label, group });
+  for (const hop of returned) for (const endpoint of [hop.from, hop.to]) {
+    const id = consoleActor(endpoint);
+    const geometryId = id === "agent" ? "specialist" : id === "api" ? "tool" : id;
+    const [label, group] = ACTOR[endpoint] || ACTOR[geometryId] || [String(id), "neutral"];
+    if (id && !nodes.some((node) => node.id === id)) nodes.push({ id, label: labels.get(geometryId) || label, sub: graph.nodes?.find((node) => node.id === geometryId)?.sub, group });
   }
-  return { ...rest, nodes, edges: returned.map((hop) => ({ id: `h${hop.n}`, source: hop.from, target: hop.to, label: `${hop.n}. ${hop.title}`, hop })) };
+  if (!returned.length) return { ...rest, nodes: graph.nodes || [], edges: (graph.steps || []).map((step, index) => ({ id: `reference-${index}`, source: step.from, target: step.to, label: step.label || step.title, hop: null })) };
+  // Aliased node ids and returned hop endpoints must agree exactly: React Flow
+  // drops an edge whose handles belong to an undeclared node such as `a2a`.
+  return { ...rest, nodes, edges: returned.map((hop) => ({ id: `h${hop.n}`, source: consoleActor(hop.from), target: consoleActor(hop.to), label: `${hop.n}. ${hop.title}`, hop })) };
 }
 
 const refusalHop = (hop, run) => {
@@ -50,9 +60,36 @@ const operationalHop = (hop, run) => {
 
 const publicClaims = (token) => { const { id, opaque, claimsWithheld, raw, ...claims } = token; return claims; };
 
-// Classify returned token-bearing hops with the published walker, without building a viewer or
-// decoding any further credentials in the lab. ConsoleHost passes its returned run through this.
+const TOKEN_ROLES = { "sign-in": "User token", "actor-token": "Agent token", "token-exchange": "Delegated token" };
+
+// A2A's Mock returns public claim objects, not signed JWTs. These semantic cards describe only
+// the returned exchange records; they are not issuer hops, separate sign-in/client-credential
+// operations or transport evidence. Real and opaque records remain the shared walker's domain.
+export const mockTokenRoles = (issued = [], mode = "mock") => {
+  if (mode !== "mock") return [];
+  const subject = issued.find(({ number, token }) => number === 1 && token && !token.opaque)?.token;
+  const delegated = issued.find(({ number, token }) => number === 2 && token && !token.opaque)?.token;
+  if (!subject) return [];
+  return [
+    { kind: "sign-in", title: TOKEN_ROLES["sign-in"], exchange: 1, claims: { sub: subject.sub, aud: "generalist-agent", source: "local mock exchange #1; not a separate sign-in or issuer HTTP request" } },
+    { kind: "actor-token", title: TOKEN_ROLES["actor-token"], exchange: 1, claims: { sub: subject.act?.sub, client_id: subject.act?.sub, aud: "a2a-gateway", source: "local mock actor claim; not a separate actor-token issuance or issuer HTTP request" } },
+    ...(delegated ? [{ kind: "token-exchange", title: TOKEN_ROLES["token-exchange"], exchange: 2, claims: publicClaims(delegated) }] : []),
+  ];
+};
+
 export const tokenEvidence = tokensOf;
+
+// Resolve the mock gateway's generic agent alias to the documented specialist.
+// Never infer an observed issuer request from a locally computed exchange record.
+export function endpointsOf(hop) {
+  const label = String(hop?.label || hop?.title || "");
+  if (/^A2A gateway$/i.test(label.trim()) || /specialist calls the a2a gateway/i.test(label)) return { from: "specialist", to: "gateway" };
+  if (/(?:agent|a2a)\s*>\s*(?:real-)?gateway/i.test(label)) return { from: "specialist", to: "gateway" };
+  if (hop?.from === "gateway" && hop?.to === "agent") return { from: "gateway", to: "specialist" };
+  // Real's returned transport labels identify the issuer and gateway, not a generic upstream.
+  if (/^RFC 8693\s+exchange\s*#?[12]\b/i.test(label)) return { from: hop?.from || "agent", to: "idp" };
+  return { from: hop?.from, to: hop?.to };
+}
 
 /** Adapt returned evidence only. No run-inferred nodes, success, decoded secret or new response. */
 export const adaptHops = (hops, run, mode, issued = []) => {
@@ -61,8 +98,15 @@ export const adaptHops = (hops, run, mode, issued = []) => {
     let n = hop.n ?? indexed.size + 1;
     while (indexed.has(n)) n += 1;
     indexed.add(n);
-    return { ...hop, n };
+    const endpoints = endpointsOf(hop);
+    const label = hop.label || hop.title || "";
+    const title = /(?:^|\b)exchange\s*#?1:?\s*(?:user\s+to\s+generalist)?\s*$/i.test(label.trim())
+      ? label.trim().replace(/exchange\s*#?1.*/i, "RFC 8693 exchange #1: user to generalist")
+      : /(?:^|\b)exchange\s*#?2\b/i.test(label) ? "RFC 8693 exchange #2: generalist to specialist"
+        : hop.label || `Step ${n}`;
+    return { ...hop, ...endpoints, n, title };
   });
+  if (mode !== "real" && targets.length) targets[0].mockSemanticClaims = mockTokenRoles(issued);
   if (mode === "real") {
     const exchanges = targets.filter((hop) => /exchange/i.test(hop.label || ""));
     const seen = new Set();
@@ -77,7 +121,7 @@ export const adaptHops = (hops, run, mode, issued = []) => {
     }
   }
   return targets.map((hop) => ({
-    ...hop, title: hop.label || `Step ${hop.n}`,
+    ...hop,
     verdict: refusalHop(hop, run) ? "deny" : operationalHop(hop, run) ? "error" : hop.verdict || "ok",
     kind: refusalHop(hop, run) && /gateway/i.test(hop.label || "") ? "gateway-check" : hop.kind,
     mode, source: mode, mock: mode !== "real",

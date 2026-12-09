@@ -56,8 +56,8 @@ then the Story toggle, then nav, then the phone layout. Below 600px every tool i
 
 ```sh
 mkdir -p web/src/top-menu
-cp "$META/shared/top-menu/"{ShellBar.jsx,TopMenu.jsx,ReleaseNotes.jsx,pageScroll.js,top-menu.css} web/src/top-menu/
-(cd web/src/top-menu && shasum -a 256 TopMenu.jsx ShellBar.jsx top-menu.css ReleaseNotes.jsx pageScroll.js > top-menu.sha256)
+cp "$META/shared/top-menu/"{ShellBar.jsx,TopMenu.jsx,ReleaseNotes.jsx,pageScroll.js,top-menu.css,ping-identity.svg} web/src/top-menu/
+(cd web/src/top-menu && shasum -a 256 TopMenu.jsx ShellBar.jsx top-menu.css ReleaseNotes.jsx pageScroll.js ping-identity.svg > top-menu.sha256)
 ```
 
 Import `top-menu.css` once (for example in `main.jsx`). The component is controlled: theme, text size, mode and the

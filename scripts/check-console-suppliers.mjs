@@ -5,10 +5,10 @@ import fs from "node:fs";
 import path from "node:path";
 import { execFileSync } from "node:child_process";
 
-export const CONSOLE = "8fcaee966a58a20634344710a91ea7165693c1c1";
+export const CONSOLE = "a7c10780140d55ddd0223e454deb38cda9877584";
 export const COMPANIONS = "54408bc9c797b7220178d59cc2bfd07a5a0dd74d";
 const meta = execFileSync("git", ["rev-parse", "--show-toplevel"], { cwd: path.resolve(import.meta.dirname, "../../.."), encoding: "utf8" }).trim();
-const revision = (kit) => ["agent-run", "top-menu"].includes(kit) ? CONSOLE : COMPANIONS;
+const revision = (kit) => ["agent-run", "top-menu", "diagram-kit"].includes(kit) ? CONSOLE : COMPANIONS;
 const list = (rev, folder) => execFileSync("git", ["-C", meta, "ls-tree", "-r", "--name-only", rev, folder], { encoding: "utf8" }).trim().split("\n").filter(Boolean);
 const same = (rev, file, local) => {
   if (!fs.existsSync(local) || !fs.lstatSync(local).isFile()) return [`${local}: missing or not a regular file`];
@@ -30,7 +30,7 @@ export function verifyLayout(root) {
   const problems = [
     ...folder(COMPANIONS, "shared/evidence", path.join(root, "web/src/evidence")),
     ...folder(COMPANIONS, "shared/json", path.join(root, "web/src/json")),
-    ...folder(COMPANIONS, "shared/diagram-kit", path.join(root, "web/src/diagram-kit"), ["diagram-kit.sha256"], ["diagram-kit.sha256"]),
+    ...folder(revision("diagram-kit"), "shared/diagram-kit", path.join(root, "web/src/diagram-kit"), ["diagram-kit.sha256"], ["diagram-kit.sha256"]),
     ...folder(COMPANIONS, "shared/floating-dialog", path.join(root, "web/src/floating-dialog"), ["floating-dialog.sha256"], ["floating-dialog.sha256"]),
     ...folder(COMPANIONS, "shared/error-boundary", path.join(root, "web/src/error-boundary")),
     ...folder(CONSOLE, "shared/agent-run", path.join(root, "web/src/agent-run"), ["agent-run.sha256"], ["agent-run.sha256"]),
@@ -48,6 +48,6 @@ export function verifyLayout(root) {
 if (process.argv[1] === import.meta.filename) {
   const root = path.resolve(process.argv[2] || path.resolve(import.meta.dirname, ".."));
   const problems = verifyLayout(root);
-  console.log(problems.length ? problems.join("\n") : `Console suppliers match ${CONSOLE}; companions match ${COMPANIONS}.`);
+  console.log(problems.length ? problems.join("\n") : `agent-run, top-menu and diagram-kit match ${CONSOLE}; other companions match ${COMPANIONS}.`);
   process.exitCode = problems.length ? 1 : 0;
 }

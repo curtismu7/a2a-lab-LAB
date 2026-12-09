@@ -9,10 +9,13 @@ vi.mock("./api", () => ({
 vi.mock("./components/PolicyGate", () => ({ default: () => <div data-testid="lab-details" /> }));
 vi.mock("./components/DiagramTab", () => ({ default: () => <div data-testid="full-diagram" /> }));
 import App from "./App.jsx";
+import { switchConsoleView, viewForHistoryState } from "./ConsoleHost.jsx";
 import { getJson, exchangeOne, exchangeTwo, runTool, resetWorkspace } from "./api.js";
 
 const STORY = { vertical: "airlines", verticals: ["airlines"], intro: "intro", title: "A2A", talkTrack: [], tools: [],
-  cast: { castTool: "get_itinerary_summary" }, scenarios: [{ id: "a2a-handoff", title: "Handoff", user: "u", generalist: "g", specialist: "s", scope: "scope" }] };
+  cast: { castTool: "get_itinerary_summary" }, scenarios: [{ id: "a2a-handoff", title: "Handoff", user: "u", generalist: "g", specialist: "s", scope: "scope" }, { id: "a2a-plain-act", title: "Plain act", user: "u", generalist: "g", specialist: null, scope: "scope" }] };
+const GRAPH = { nodes: [{ id: "user", label: "User" }, { id: "agent", label: "Main Agent" }, { id: "tool", label: "Tool" }],
+  steps: [{ from: "user", to: "agent", title: "Ask" }, { from: "agent", to: "tool", title: "Call" }] };
 const token = { sub: "u", act: { sub: "s", act: { sub: "g" } } };
 
 beforeEach(() => {
@@ -20,14 +23,27 @@ beforeEach(() => {
   sessionStorage.clear();
   sessionStorage.setItem("a2a-mode-seen-mock", "1");
   window.history.replaceState(null, "", "#console");
-  getJson.mockImplementation(async (url) => url.startsWith("/api/info") ? { mode: "mock", realAvailable: false, hosted: false } : STORY);
-  exchangeOne.mockResolvedValue({ ok: true, body: { token, hops: [{ n: 1, label: "exchange one" }] } });
+  getJson.mockImplementation(async (url) => url.startsWith("/api/info") ? { mode: "mock", realAvailable: false, hosted: false } : url.startsWith("/api/diagram") ? GRAPH : STORY);
+  exchangeOne.mockResolvedValue({ ok: true, body: { token: { sub: "u", act: { sub: "g" }, scope: "scope" }, hops: [{ n: 1, label: "exchange one" }] } });
   exchangeTwo.mockResolvedValue({ ok: true, body: { token, hops: [{ n: 1, label: "exchange two" }] } });
-  runTool.mockResolvedValue({ ok: true, body: { decision: "PERMIT", hops: [{ n: 1, label: "gateway" }] } });
+  runTool.mockResolvedValue({ ok: true, body: { decision: "PERMIT", hops: [
+    { n: 1, from: "agent", to: "gateway", label: "Specialist calls the A2A gateway", response: "HTTP/1.1 200" },
+    { n: 2, from: "gateway", to: "gateway", label: "Gateway reads the nested act chain", response: "PERMIT" },
+    { n: 3, from: "gateway", to: "registry", label: "Agent Card registry: is THIS specialist registered?" },
+    { n: 4, from: "gateway", to: "tool", label: "PERMIT: the specialist tool dispatches, chain attributable", response: "HTTP/1.1 200" },
+  ] } });
 });
 afterEach(cleanup);
 
 describe("published ConsoleViews integration", () => {
+  it("preserves the kit's distinct desktop and phone navigation controls at the shell boundary", () => {
+    const desktop = <button data-testid="extra-view-switch">Show details</button>;
+    const phone = <button data-testid="extra-view-switch-sheet" data-top-menu-close>Show details</button>;
+    expect(switchConsoleView({ extra: { node: desktop, sheet: phone } })).toEqual({ node: desktop, sheet: phone });
+    expect(viewForHistoryState({}, "#console")).toBe("console");
+    expect(viewForHistoryState({}, "#gate")).toBe("details");
+  });
+
   it("mounting, typed input and Show details submit nothing and preserve one agent host", async () => {
     render(<App />);
     const input = await screen.findByTestId("composer-input");
@@ -43,6 +59,35 @@ describe("published ConsoleViews integration", () => {
     fireEvent.click(screen.getByRole("button", { name: "Console view" }));
     expect(screen.getByTestId("composer-input")).toHaveValue("not a preset");
     expect(exchangeOne).not.toHaveBeenCalled();
+  });
+
+  it("uses the kit phone-sheet switch, closes the sheet and preserves the same draft", async () => {
+    render(<App />);
+    const input = await screen.findByTestId("composer-input");
+    fireEvent.change(input, { target: { value: "phone draft" } });
+    fireEvent.click(screen.getByTestId("menu-button"));
+    const control = screen.getByTestId("extra-view-switch-sheet");
+    expect(control).toHaveAttribute("data-top-menu-close", "true");
+    fireEvent.click(control);
+    expect(await screen.findByTestId("lab-details")).toBeTruthy();
+    expect(screen.queryByTestId("menu-sheet")).toBeNull();
+    expect(input).toHaveValue("phone draft");
+    expect(screen.getByTestId("menu-button")).toHaveFocus();
+    fireEvent.click(screen.getByTestId("menu-button"));
+    expect(screen.getByTestId("extra-view-switch-sheet")).toHaveTextContent("Console view");
+    expect(exchangeOne).not.toHaveBeenCalled();
+  });
+
+  it("draws A2A's complete neutral reference graph before the first run without starting one", async () => {
+    render(<App />);
+    expect(await screen.findByTestId("tp-node-user")).toHaveAttribute("data-state", "idle");
+    expect(await screen.findByTestId("tp-node-tool")).toHaveAttribute("data-state", "idle");
+    expect(screen.getByTestId("console-empty-run")).toHaveTextContent("Only the steps the run actually reports");
+    // The adapter test covers neutral edge data; the real-browser check covers painted geometry.
+    expect(screen.getByTestId("tokens-empty")).toHaveTextContent("Nothing is fabricated");
+    expect(exchangeOne).not.toHaveBeenCalled();
+    expect(exchangeTwo).not.toHaveBeenCalled();
+    expect(runTool).not.toHaveBeenCalled();
   });
 
   it("the Agent console navigation and Back restore views and the preserved draft", async () => {
@@ -219,6 +264,8 @@ describe("published ConsoleViews integration", () => {
     expect(exchangeTwo).toHaveBeenCalledTimes(1);
     expect(screen.getByTestId("turns").textContent).toContain("Handoff");
     expect(screen.getByTestId("turns").textContent).toContain("PERMITTED");
+    await waitFor(() => expect(screen.getByTestId('mock-token-roles')).toBeTruthy());
+    expect(screen.getByTestId('mock-token-roles').closest('.console-tokens')).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Show details" }));
     expect(await screen.findByTestId("lab-details")).toBeTruthy();
     expect(screen.getByTestId("turns").textContent).toContain("Handoff");
@@ -228,10 +275,52 @@ describe("published ConsoleViews integration", () => {
     for (const view of ["sequence", "reel", "topology", "tokens", "flow"]) {
       fireEvent.click(screen.getByTestId(`evtab-${view}`));
       expect(screen.getByTestId("evpanel")).toHaveAttribute("data-view", view);
+      if (view === "tokens") {
+        const cards = Array.from(document.querySelectorAll('[data-testid^="token-card-"]'));
+        expect(cards.map((card) => card.querySelector('b')?.textContent)).toEqual(["1. User token", "2. Agent token", "3. Delegated token"]);
+        expect(screen.getByText("Mock semantic records")).toBeTruthy();
+        expect(screen.getByText(/not signed JWTs or additional sign-in/)).toBeTruthy();
+      }
+      if (view === "topology") {
+        expect(screen.getByTestId("topology-canvas")).toBeTruthy();
+        expect(document.querySelector(".console-flow-legend")).toBeTruthy();
+        // Only the three returned network routes become graph edges; the internal
+        // gateway evaluation stays in Evidence without becoming a fifth displayed hop.
+        // jsdom cannot lay out React Flow's SVG paths; measured route geometry
+        // is covered by the real-browser matrix for all four viewport/themes.
+        expect(screen.getByTestId("tp-node-agent")).toHaveTextContent("Specialist");
+        expect(screen.getByTestId("tp-node-api")).toHaveTextContent("Tool");
+      }
     }
     fireEvent.click(screen.getByRole("button", { name: "Console view" }));
     expect(exchangeOne).toHaveBeenCalledTimes(1);
     expect(screen.getByTestId("turns").textContent).toContain("Handoff");
+  });
+
+  it("shows a local no-handoff refusal without fabricating a token, trace or gateway stop", async () => {
+    render(<App />);
+    fireEvent.click(await screen.findByTestId("console-prompt-a2a-plain-act"));
+    await waitFor(() => expect(screen.getByTestId("turn-answer-text")).toHaveTextContent("DENIED"));
+    expect(screen.getByTestId("console-refusal")).toHaveTextContent("Refused before the gateway");
+    expect(screen.getByTestId("console-refusal")).toHaveTextContent("depth-1 act chain");
+    expect(screen.getByTestId("console-refusal")).toHaveTextContent("Locally computed");
+    expect(screen.getByTestId("console-refusal")).toHaveTextContent("User: u · actor: g");
+    expect(screen.getByTestId("console-refusal")).toHaveTextContent("No bearer or request was sent to the gateway");
+    expect(exchangeOne).toHaveBeenCalledTimes(1);
+    expect(screen.getByTestId("tokens-empty")).toHaveTextContent("Nothing is fabricated");
+    expect(screen.getByTestId("tokens-empty")).toHaveTextContent("No token has been carried yet");
+    expect(screen.getByText("No trace entries yet. The run’s own requests and responses appear here.")).toBeTruthy();
+    fireEvent.click(screen.getByTestId("extra-view-switch"));
+    expect(await screen.findByTestId("evidence-column")).toBeTruthy();
+    expect(screen.getByTestId("verdict-banner")).toHaveTextContent("REFUSED");
+    fireEvent.click(screen.getByTestId("evtab-tokens"));
+    // A2A supplies the same shared TokensView for a returned no-hop refusal;
+    // its real empty state replaces the kit's pre-run starter text.
+    expect(screen.getByTestId("evpanel")).toHaveAttribute("data-view", "tokens");
+    expect(await screen.findByTestId("tokens-empty")).toHaveTextContent("No token has been carried yet");
+    expect(screen.queryByText("Nothing is fabricated")).toBeNull();
+    expect(exchangeTwo).not.toHaveBeenCalled();
+    expect(runTool).not.toHaveBeenCalled();
   });
 
   it("keeps grouped scenarios and only submits a chosen group explicitly", async () => {

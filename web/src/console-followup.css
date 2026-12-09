@@ -35,6 +35,13 @@
 .console-token__evidence .tkc-box { min-width: 0; }
 .console-token__evidence .tkc-raw { overflow-wrap: anywhere; word-break: break-all; }
 .console-token__evidence .tk-diff__cols { display: block; }
+.a2a-token-roles { min-width: 0; padding-bottom: 12px; }
+.a2a-token-roles__title { margin: 0 0 6px; font-size: var(--text-sm); }
+.a2a-token-roles__list { display: grid; gap: 8px; margin: 8px 0 0; padding: 0; list-style: none; }
+.a2a-token-roles__list > li { min-width: 0; }
+.a2a-token-roles summary { display: grid; gap: 2px; padding: 8px; border: 1px solid var(--console-border); border-radius: var(--radius); background: var(--console-card); color: var(--console-text); cursor: pointer; }
+.a2a-token-roles details > .json-pane { margin-top: 8px; }
+.a2a-token-roles .json-pane { max-width: 100%; }
 .console-view .fullscreen { background: var(--console-page); color: var(--console-text); }
 .console-view .fullscreen__body { overflow: auto; }
 .console-trace .console-pop { top: 8px; right: 40px; }

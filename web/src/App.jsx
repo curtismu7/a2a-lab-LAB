@@ -232,7 +232,7 @@ function LoadedApp({ story, info, vertical, setVertical, graph, theme, setTheme,
     help: { onClick: () => setHelpOpen(true), title: "What this lab is, and what is simulated" },
     present: { active: presenter, onToggle: () => setPresenter((active) => !active) },
     talkTrack: { active: talkOpen, onToggle: () => setTalkOpen((active) => !active) },
-    extra: { node: <><VerifyMark id="a2a-lab" />{kitExtra?.node}</>, sheet: <>{kitExtra?.sheet}</> },
+    extra: { node: <><VerifyMark id="a2a-lab" />{kitExtra?.node}</>, sheet: kitExtra?.sheet },
     returnTo: handoff ? { href: returnLinkFor("a2a-lab", window.location).href, label: handoff.label } : null,
   };
   return <div className={presenter ? "app--presenter" : undefined}>
