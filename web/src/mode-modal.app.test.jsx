@@ -10,6 +10,8 @@ vi.mock("./api", () => ({
 }));
 vi.mock("./components/PolicyGate", () => ({ default: ({ mode }) => <div data-testid="mounted-gate" data-mode={mode}>scenario actions</div> }));
 vi.mock("./components/DiagramTab", () => ({ default: () => null }));
+vi.mock("./ConsoleHost", () => import("./testConsoleHostMock.jsx"));
+
 import App, { MODE_LINES } from "./App";
 import { setMode } from "./api";
 
@@ -57,6 +59,7 @@ describe("Real-or-mock modal", () => {
     expect(screen.getByTestId("info-unavailable")).toBeTruthy();
     expect(screen.queryByTestId("mode-seg")).toBeNull();
     expect(screen.queryByTestId("mode-modal")).toBeNull();
+    expect(screen.getByRole("status").textContent).toContain("no Real or Mock operation");
   });
 
   it("shows nothing first, then REAL with the upstream-response evidence line when /api/info answers Real", async () => {

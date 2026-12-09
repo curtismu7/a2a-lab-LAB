@@ -12,6 +12,7 @@ vi.mock("./api", () => ({
 }));
 vi.mock("./components/PolicyGate", () => ({ default: () => null }));
 vi.mock("./components/DiagramTab", () => ({ default: () => null }));
+vi.mock("./ConsoleHost", () => import("./testConsoleHostMock.jsx"));
 import App, { TABS } from "./App";
 import { getJson } from "./api";
 import { AIRLINE } from "../../server/src/brand/airlineBrand.js";
@@ -19,7 +20,7 @@ import { AIRLINE } from "../../server/src/brand/airlineBrand.js";
 const src = path.join(process.cwd(), "src");
 const read = (f) => fs.readFileSync(path.join(src, f), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
 
-beforeEach(() => { localStorage.clear(); sessionStorage.clear(); window.history.replaceState(null, "", "#gate"); });
+beforeEach(() => { localStorage.clear(); sessionStorage.clear(); sessionStorage.setItem("a2a-mode-seen-mock", "1"); window.history.replaceState(null, "", "#gate"); });
 afterEach(() => { cleanup(); vi.clearAllMocks(); });
 
 describe("header", () => {
@@ -37,7 +38,9 @@ describe("header", () => {
 
   it("repeats the tabs in the phone menu sheet, and picking one there switches the tab", async () => {
     render(<App />);
+    await screen.findByTestId("story-title");
     fireEvent.click(await screen.findByTestId("menu-button"));
+    await screen.findByTestId("menu-sheet");
     const sheet = within(screen.getByTestId("menu-sheet"));
     for (const t of TABS) expect(sheet.getByRole("link", { name: t.label })).toBeInTheDocument();
     fireEvent.click(sheet.getByRole("link", { name: "Diagram" }));
@@ -46,24 +49,31 @@ describe("header", () => {
 
   it("offers every vertical once, in the header, and loads the one picked", async () => {
     render(<App />);
-    const select = await screen.findByTestId("vertical-select");
-    await vi.waitFor(() => expect(within(select).getAllByRole("option").map((o) => o.value)).toEqual(["airlines", "retail"]));
-    expect(screen.getAllByRole("combobox")).toHaveLength(1);
-    fireEvent.change(select, { target: { value: "retail" } });
+    await screen.findByTestId("story-title");
+    fireEvent.click(await screen.findByTestId("view-menu"));
+    await screen.findByTestId("view-pop");
+    const group = await screen.findByTestId("vertical-select");
+    expect(within(group).getAllByRole("button").map((button) => button.textContent)).toEqual(["airlines", "retail"]);
+    fireEvent.click(within(group).getByRole("button", { name: "retail" }));
     await vi.waitFor(() => expect(getJson).toHaveBeenCalledWith("/api/scenarios?vertical=retail"));
   });
 
   it("the phone sheet also reaches the vertical (the header hides its select below 600px)", async () => {
     render(<App />);
+    await screen.findByTestId("story-title");
     fireEvent.click(await screen.findByTestId("menu-button"));
-    const pick = await within(screen.getByTestId("menu-sheet")).findByRole("button", { name: "retail" });
+    await screen.findByTestId("menu-sheet");
+    const sheet = within(screen.getByTestId("menu-sheet"));
+    const pick = await within(sheet.getByTestId("sheet-vertical-select")).findByRole("button", { name: "retail" });
     fireEvent.click(pick);
     await vi.waitFor(() => expect(getJson).toHaveBeenCalledWith("/api/scenarios?vertical=retail"));
   });
 
   it("the View menu is the only theme control, and an OS theme change never overrides the viewer's choice", async () => {
     render(<App />);
+    await screen.findByTestId("story-title");
     fireEvent.click(await screen.findByTestId("view-menu"));
+    await screen.findByTestId("view-pop");
     fireEvent.click(screen.getByTestId("view-theme-dark"));
     expect(document.documentElement.dataset.theme).toBe("dark");
     expect(read("main.jsx")).not.toMatch(/dataset\.theme|matchMedia/);

@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import Json from "./Json";
-import { runTool, getRegistry, setRegistration, exchangeOne, exchangeTwo, getAgentCard, getRunObservability } from "../api";
+import { getRegistry, setRegistration, getAgentCard, getRunObservability } from "../api";
 import RunObservability from "../run-observability/RunObservability";
 import { visible } from "../safeText";
+import useA2aRun from "../useA2aRun.js";
 
 const STATUS_CLASS = { measured: "tag tag--ok", inferred: "tag", UNVERIFIED: "tag tag--warn" };
 const GENERALIST = "generalist-agent";
@@ -90,53 +91,24 @@ export function Verdict({ run }) {
 
 /** The A2A handoff: exchange #1 (user consents, generalist acts), exchange #2 (specialist acts
  *  via the generalist), then the gated call. The nested act chain is built step by step. */
-function AgentCall({ tools, cast, vertical, onResult, user, mode, run, onRun, resetSignal }) {
+function AgentCall({ tools, cast, scenario, user, mode, run, tokens, onManual, busy }) {
   const [specialist, setSpecialist] = useState(cast.castSpecialist1);
   const [scope, setScope] = useState(cast.castScope);
   const [generalist, setGeneralist] = useState(GENERALIST);
-  const [t1, setT1] = useState(null);
-  const [t2, setT2] = useState(null);
-  const [fail, setFail] = useState(null);
-  const [stepHops, setStepHops] = useState([]);
-  const stepToken = useRef(0);
-  useEffect(() => { stepToken.current += 1; setT1(null); setT2(null); setFail(null); setStepHops([]); onResult(null); onRun?.(null); }, [resetSignal]); // eslint-disable-line react-hooks/exhaustive-deps
+  const t1 = tokens.find((item) => item.number === 1)?.token || null;
+  const t2 = tokens.find((item) => item.number === 2)?.token || null;
+  useEffect(() => {
+    // The Details agent portal is re-slotted on a view switch. Initialize remounts as well as new
+    // scenario defaults; a mounted presenter's manual edits survive changes to evidence/busy.
+    setSpecialist(scenario.specialist || cast.castSpecialist1);
+    setScope(scenario.scope || cast.castScope);
+    setGeneralist(scenario.generalist || GENERALIST);
+  }, [scenario, cast.castSpecialist1, cast.castScope]);
 
-  const publish = (body, realExchange = false) => {
-    const hops = [...stepHops, ...(body.hops || [])].map((hop, i) => ({ ...hop, n: i + 1 }));
-    const result = body.decision ? { ...body, hops: mode === "real" ? hops : body.hops } : mode === "real"
-      ? { decision: "COMPLETE", stage: "exchange", reason: realExchange ? "The configured issuer completed this exchange. No gateway call was requested by this step." : "The configured issuer returned this token.", hops, traceId: body.traceId, user: body.token?.sub, act: body.token?.act, scope: body.token?.scope }
-      : { stage: "exchange", hops, traceId: body.traceId };
-    setStepHops(hops); onResult(result); onRun?.(result);
-  };
-  const publishError = (body, fallback, previousHops = []) => {
-    const failText = body.detail || body.error || fallback;
-    const result = { error: true, fail: failText, hops: [...previousHops, ...(body.hops || [])].map((hop, i) => ({ ...hop, n: i + 1 })), traceId: body.traceId };
-    setFail(failText); onResult(result); onRun?.(result);
-  };
-  const doExchangeOne = async () => {
-    const token = ++stepToken.current;
-    setFail(null); setT1(null); setT2(null); setStepHops([]); onResult(null); onRun?.(null);
-    const r = await exchangeOne({ user, generalist: generalist || GENERALIST, scope }, vertical).catch(() => ({ ok: false, body: {} }));
-    if (token !== stepToken.current) return;
-    if (!r.ok) { publishError(r.body, "Exchange #1 failed."); return; }
-    setT1(r.body.token); publish(r.body, true);
-  };
-  const doExchangeTwo = async () => {
-    const token = ++stepToken.current;
-    setFail(null); setT2(null);
-    const r = await exchangeTwo({ generalistToken: t1, specialist: specialist || cast.castSpecialist1, scope }, vertical).catch(() => ({ ok: false, body: {} }));
-    if (token !== stepToken.current) return;
-    if (!r.ok) { publishError(r.body, "Exchange #2 failed.", stepHops); return; }
-    setT2(r.body.token); publish(r.body, true);
-  };
-  const call = async () => {
-    const token = ++stepToken.current;
-    setFail(null);
-    const r = await runTool({ token: t2, tool: tools[0]?.name || cast.castTool }, vertical).catch(() => ({ ok: false, body: {} }));
-    if (token !== stepToken.current) return;
-    if (!r.body.decision) { publishError(r.body, `The call failed (${r.status || "network error"}).`, stepHops); return; }
-    publish(r.body);
-  };
+  const values = { user, generalist: generalist || GENERALIST, specialist: specialist || cast.castSpecialist1, scope };
+  const doExchangeOne = () => onManual(1, values);
+  const doExchangeTwo = () => onManual(2, values);
+  const call = () => onManual(3, values);
   const chain = (t) => t ? (t.opaque ? "Opaque token received; bearer held by the server" : `sub=${t.sub} -> act={${t.act?.sub}${t.act?.act ? ` -> ${t.act.act.sub}` : ""}}`) : null;
   return (
     <section className="panel" aria-labelledby="call-h" data-testid="agent-call">
@@ -163,9 +135,9 @@ function AgentCall({ tools, cast, vertical, onResult, user, mode, run, onRun, re
       <div className="agent-call-bottom">
         {mode === "real" && !t1 && <p className="muted" role="note">Choose a scenario above to run both exchanges and call the configured gateway. Its decision and returned token claims appear in the Decision below.</p>}
         <div className="actions" role="group" aria-label="Handoff steps">
-          <button type="button" className="primary" onClick={doExchangeOne} data-testid="ex1-run">1. Consent &amp; exchange</button>
-          <button type="button" onClick={doExchangeTwo} disabled={!t1} data-testid="ex2-run">2. Handoff to specialist</button>
-          <button type="button" onClick={call} disabled={!t2} data-testid="call-run">3. Call as the specialist</button>
+          <button type="button" className="primary" aria-disabled={busy ? "true" : undefined} onClick={() => { if (!busy) doExchangeOne(); }} data-testid="ex1-run">1. Consent &amp; exchange</button>
+          <button type="button" onClick={doExchangeTwo} disabled={!t1 || busy} data-testid="ex2-run">2. Handoff to specialist</button>
+          <button type="button" onClick={call} disabled={!t2 || busy} data-testid="call-run">3. Call as the specialist</button>
         </div>
         <ol className="facts" data-testid="chain-view">
           <li>Exchange #1: <code>{chain(t1) || "(not minted)"}</code></li>
@@ -173,7 +145,7 @@ function AgentCall({ tools, cast, vertical, onResult, user, mode, run, onRun, re
           <li>Scope granted to the specialist: <code>{t2 ? t2.scope || "(narrowed away)" : "—"}</code></li>
         </ol>
       </div>
-      {fail && <p className="field-error" role="alert">{fail}</p>}
+      {run?.error && <p className="field-error" role="alert">{run.fail}</p>}
     </section>
   );
 }
@@ -228,82 +200,30 @@ function AgentCardPanel({ vertical, mode }) {
   );
 }
 
-export default function PolicyGate({ story, resetSignal, requestedId, onSelect, mode = "mock", onRun = null }) {
-  const known = (v) => story.scenarios.some((s) => s.id === v);
-  const [id, setId] = useState(known(requestedId) ? requestedId : story.scenarios[0].id);
-  useEffect(() => { if (known(requestedId)) setId(requestedId); }, [requestedId]); // eslint-disable-line react-hooks/exhaustive-deps
-  const [run, setRun] = useState(null);
-  const [fail, setFail] = useState(null);
+export default function PolicyGate({ story, mode = "mock", controller: supplied, onSelect = null, resetSignal = 0, requestedId = null, onRun = null }) {
+  // Standalone Details tests/imports retain the old API; App supplies the one shared controller.
+  const owned = useA2aRun({ story, mode, resetSignal, requestedId, onRun, autoRun: false });
+  const { selectedId: id, run, tokens, busy, select, runManual } = supplied || owned;
   const scenario = story.scenarios.find((s) => s.id === id) || story.scenarios[0];
   const [boardTick, setBoardTick] = useState(0);
-
-  // Run a shipped scenario: perform the handoff exactly as the scenario states, then the gated call.
-  const runToken = useRef(0);
-  const runScenario = useCallback(async (sid) => {
-    const token = ++runToken.current;
-    const drop = () => token !== runToken.current;
-    setFail(null);
-    let protocolHops = [];
-    const sc = story.scenarios.find((s) => s.id === sid) || story.scenarios[0];
-    if (sc.protocolProbe && mode !== "real") {
-      // UC2.7: show the 401 first (no bearer), then the full handoff and the permit.
-      const unauth = await runTool({ tool: story.cast.castTool }, story.vertical).catch(() => ({ ok: false, status: 0, body: {} }));
-      if (drop()) return;
-      if (unauth.status !== 401) { setRun(null); setFail(`Expected a 401 without the bearer, got ${unauth.status}.`); return; }
-      protocolHops = unauth.body.hops || [];
-      setRun(unauth.body); onRun?.(unauth.body);
-    }
-    if (sc.generalist == null) return;
-    const e1 = await exchangeOne({ user: sc.user, generalist: sc.generalist, scope: sc.scope }, story.vertical).catch(() => ({ ok: false, body: {} }));
-    if (drop()) return;
-    if (!e1.ok) { const failure = { error: true, fail: e1.body.detail || e1.body.error || "Exchange #1 failed.", hops: e1.body.hops || [], traceId: e1.body.traceId }; setRun(failure); onRun?.(failure); return; }
-    if (sc.specialist == null) {
-      const exchangeOnly = mode === "real"
-        ? { decision: "COMPLETE", stage: "exchange", reason: "The configured issuer completed exchange #1. This scenario does not request exchange #2 or the gateway call; the depth-1 chain is not eligible for the lab's nested-handoff example.", hops: e1.body.hops || [], traceId: e1.body.traceId, user: e1.body.token?.sub, act: e1.body.token?.act, scope: e1.body.token?.scope }
-        : { decision: "DENY", stage: "policy", code: "chain_not_nested", reason: "This scenario has no handoff: exchange #1 alone produces a depth-1 act chain, not the required depth-2 nested handoff.", hops: [], traceId: e1.body.traceId, user: e1.body.token?.sub, act: e1.body.token?.act, scope: e1.body.token?.scope, chainDepth: 1 };
-      setRun(exchangeOnly); onRun?.(exchangeOnly); return;
-    }
-    if (mode === "real") {
-      const partial = { decision: "COMPLETE", stage: "exchange", reason: "The configured issuer completed exchange #1. Exchange #2 and the gateway call follow.", hops: e1.body.hops || [], traceId: e1.body.traceId, user: e1.body.token?.sub, act: e1.body.token?.act, scope: e1.body.token?.scope };
-      setRun(partial); onRun?.(partial);
-    }
-    const e2 = await exchangeTwo({ generalistToken: e1.body.token, specialist: sc.specialist, scope: sc.scope }, story.vertical).catch(() => ({ ok: false, body: {} }));
-    if (drop()) return;
-    if (!e2.ok) { const failure = { error: true, fail: e2.body.detail || e2.body.error || "Exchange #2 failed.", hops: [...(e1.body.hops || []), ...(e2.body.hops || [])].map((hop, i) => ({ ...hop, n: i + 1 })), traceId: e2.body.traceId || e1.body.traceId }; setRun(failure); onRun?.(failure); return; }
-    const res = await runTool({ token: e2.body.token, tool: story.cast.castTool }, story.vertical).catch(() => ({ ok: false, status: 0, body: {} }));
-    if (drop()) return;
-    // The earlier returned no-bearer refusal is this scenario's evidence too, not a new request.
-    const hops = mode === "real" ? [...(e1.body.hops || []), ...(e2.body.hops || []), ...(res.body.hops || [])] : res.body.hops || [];
-    const allHops = [...protocolHops, ...hops].map((hop, i) => ({ ...hop, n: i + 1 }));
-    if (res.body.decision) {
-      const response = { ...res.body, ...(protocolHops.length || mode === "real" ? { hops: allHops } : {}) };
-      setRun(response); onRun?.(response);
-    } else {
-      const failure = { error: true, fail: `Could not evaluate (${res.body.detail || res.body.error || res.status}).`, hops: allHops, traceId: res.body.traceId };
-      setRun(failure); onRun?.(failure);
-    }
-  }, [story, onRun, mode]);
-
-  useEffect(() => { runToken.current += 1; setRun(null); onRun?.(null); }, [resetSignal]); // eslint-disable-line react-hooks/exhaustive-deps
-  useEffect(() => { runScenario(id); }, [id, runScenario]); // eslint-disable-line react-hooks/exhaustive-deps
 
   return (
     <div className="gate">
       <section className="panel" aria-labelledby="sc-h">
         <h2><span className="step-num" aria-hidden="true">1</span>Scenarios</h2>
         <div className="actions" role="group" aria-label="Scenario">
-          {story.scenarios.map((s) => <button key={s.id} type="button" aria-pressed={s.id === id} onClick={() => { setId(s.id); if (onSelect) onSelect(s.id); }}>{s.title}</button>)}
+          {story.scenarios.map((s) => <button key={s.id} type="button" aria-pressed={s.id === id} aria-disabled={busy ? "true" : undefined} onClick={() => { if (busy) return; const accepted = select(s.id); if (accepted) onSelect?.(s.id); }}>{s.title}</button>)}
         </div>
         <p className="lesson" data-testid="lesson">{scenario.lesson}</p>
       </section>
-      <AgentCall tools={story.tools} cast={story.cast} vertical={story.vertical} onResult={setRun} user="demoUser" mode={mode} run={run} onRun={onRun} resetSignal={resetSignal} />
+      <AgentCall tools={story.tools} cast={story.cast} scenario={scenario} user="demoUser" mode={mode} run={run} tokens={tokens} busy={busy} onManual={runManual} />
       <section className="panel" aria-labelledby="res-h">
         <h2><span className="step-num" aria-hidden="true">3</span>Decision</h2>
-        {fail && <p className="field-error" role="alert">{fail}</p>}
+        {run?.error && <p className="field-error" role="alert">{run.fail}</p>}
         <Verdict run={run} />
-        {run?.hops?.length > 0 && <Hops hops={run.hops} traceId={run.traceId} />}
+        {!supplied && run?.hops?.length > 0 && <Hops hops={run.hops} traceId={run.traceId} />}
       </section>
-      <RunObs run={run} tick={`${resetSignal}-${boardTick}`} mode={mode} />
+      <RunObs run={run} tick={boardTick} mode={mode} />
       <div className="duo">
         <RegistryBoard vertical={story.vertical} mode={mode} onChanged={() => setBoardTick((n) => n + 1)} />
         <AgentCardPanel vertical={story.vertical} mode={mode} />

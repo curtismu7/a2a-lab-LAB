@@ -39,6 +39,13 @@ describe("one existing run across Console and Details", () => {
     expect(result.current.run.decision).toBe("PERMIT");
     expect(result.current.tokens).toHaveLength(2);
     expect(exchangeOne).toHaveBeenCalledTimes(1);
+    let release;
+    exchangeOne.mockReturnValue(new Promise((resolve) => { release = resolve; }));
+    let selection;
+    act(() => { selection = result.current.runManual(1, story.scenarios[0]); });
+    expect(result.current.select("a2a-handoff")).toBeNull();
+    expect(result.current.select("unknown")).toBeNull();
+    await act(async () => { release(success(token1, first, "one")); await selection; });
   });
 
   it("rejects unknown scenarios and clears the run without replaying on reset", async () => {

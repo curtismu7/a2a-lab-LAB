@@ -51,7 +51,7 @@ const operationalHop = (hop, run) => {
 const publicClaims = (token) => { const { id, opaque, claimsWithheld, raw, ...claims } = token; return claims; };
 
 // Classify returned token-bearing hops with the published walker, without building a viewer or
-// decoding any further credentials in the lab. The future Console calls this for its returned run.
+// decoding any further credentials in the lab. ConsoleHost passes its returned run through this.
 export const tokenEvidence = tokensOf;
 
 /** Adapt returned evidence only. No run-inferred nodes, success, decoded secret or new response. */
