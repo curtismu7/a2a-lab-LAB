@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { adaptHops, diagramForConsole, explainApiCall, promptsFor, replyFor, scenarioForPrompt, tokenEvidence, unmatchedReply } from "./consoleAdapter.js";
+import { adaptHops, diagramForConsole, diagramReferenceForConsole, explainApiCall, promptsFor, replyFor, scenarioForPrompt, tokenEvidence, unmatchedReply } from "./consoleAdapter.js";
 import { tokensOf } from "./agent-run/tokenChain.js";
 
 const scenarios = [
@@ -29,6 +29,14 @@ describe("lab adapter into the published evidence kit", () => {
     expect(flow.edges).toHaveLength(3); // the internal policy evaluation has no invented network edge
     expect(flow.edges.map((edge) => edge.hop.n)).toEqual([1, 2, 3]);
     expect(replyFor(run)).toBe("DENIED — Not registered.");
+  });
+
+  it("maps the server reference flow without inventing run evidence", () => {
+    const reference = diagramReferenceForConsole({ nodes: [{ id: "generalist", kind: "actor", sub: ["Hands off"] }, { id: "idp", kind: "resource" }], steps: [{ from: "generalist", to: "idp", label: "Token exchange #1" }] });
+    expect(reference.graph.nodes[0]).toMatchObject({ id: "generalist", group: "actor", sub: ["Hands off"] });
+    expect(reference.graph.edges).toEqual([{ id: "h1", source: "generalist", target: "idp", label: "Token exchange #1", hop: null }]);
+    expect(reference.hops).toEqual([{ n: 1, from: "generalist", to: "idp", label: "Token exchange #1", title: "Token exchange #1" }]);
+    expect(diagramReferenceForConsole(null)).toEqual({ graph: null, hops: [] });
   });
 
   it("distinguishes a returned no-bearer protocol refusal from an operational failure", () => {

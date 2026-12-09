@@ -7,6 +7,7 @@ import useChatResume from "./agent-run/useChatResume.js";
 import { nowOf } from "./agent-run/nowLine.js";
 import { governanceOf } from "./agent-run/governance.js";
 import { adaptHops, diagramForConsole, explainApiCall, findScenario, promptsFor, replyFor, scenarioForPrompt, unmatchedReply } from "./consoleAdapter.js";
+import ConsolePreviewDiagram from "./ConsolePreviewDiagram.jsx";
 import Json from "./components/JsonPane.jsx";
 import VerifyMark from "./components/VerifyMark.jsx";
 import { A2A_CONSOLE_GUIDE } from "./consoleGuide.js";
@@ -136,6 +137,6 @@ export default function ConsoleHost({ controller, story, mode, shellBar, onViewC
   const publicRun = { hops, shown: showing, live, selected, onSelect: setSelected, runKey, JsonView: Json, mode };
   const flowControls = { revealed: live.revealed, total: live.total, playing: live.playing, held: live.held, speed: live.speed, toggle: live.toggle, replay: live.replay, stepBack: live.stepBack, stepForward: live.stepForward, setSpeed: live.setSpeed };
   const evidence = <EvidenceColumn hops={hops} shown={showing} started={Boolean(run)} selected={selected} onSelect={setSelected} labId="/a2a-lab/" runKey={runKey} JsonView={Json} onReplay={live.replay} onSkip={live.skip} saveTurns={turns.slice(-1)} working={busy} decision={run ? { outcome: run.error ? "ERROR" : run.decision || (run.stage === "exchange1" ? "EXCHANGE COMPLETE" : "IN PROGRESS"), text: run.error ? run.fail : run.reason } : null} flowControls={flowControls} />;
-  return <div data-empty={!hops.length} style={{ display: "contents" }}><ConsoleViews labId="/a2a-lab/" externalHeader onViewChange={publishView} intro={A2A_CONSOLE_GUIDE} prompts={promptsFor(story)} usedPrompts={history} busy={busy} onFill={setDraft} onAsk={ask} shellBar={shellBar} agent={agent} run={publicRun} graph={consoleGraph} layoutProps={{ ...layoutRest, labId: "/a2a-lab/", onStartOver: clear, evidence }} details={(slot) => <div className="console-details"><div className="page-status"><VerifyMark id="a2a-lab" /></div>{renderDetails(slot, { run, hops: showing })}</div>} /></div>;
+  return <div data-empty={!hops.length} style={{ display: "contents" }}><ConsoleViews labId="/a2a-lab/" externalHeader onViewChange={publishView} intro={A2A_CONSOLE_GUIDE} prompts={promptsFor(story)} usedPrompts={history} busy={busy} onFill={setDraft} onAsk={ask} shellBar={shellBar} agent={agent} run={publicRun} graph={consoleGraph} layoutProps={{ ...layoutRest, labId: "/a2a-lab/", onStartOver: clear, evidence }} details={(slot) => <div className="console-details"><div className="page-status"><VerifyMark id="a2a-lab" /></div>{renderDetails(slot, { run, hops: showing })}</div>} /><ConsolePreviewDiagram graph={graph} empty={!hops.length} /></div>;
 
 }

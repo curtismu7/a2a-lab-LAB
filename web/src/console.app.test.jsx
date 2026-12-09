@@ -20,7 +20,7 @@ beforeEach(() => {
   sessionStorage.clear();
   sessionStorage.setItem("a2a-mode-seen-mock", "1");
   window.history.replaceState(null, "", "#console");
-  getJson.mockImplementation(async (url) => url.startsWith("/api/info") ? { mode: "mock", realAvailable: false, hosted: false } : STORY);
+  getJson.mockImplementation(async (url) => url.startsWith("/api/info") ? { mode: "mock", realAvailable: false, hosted: false } : url.startsWith("/api/diagram") ? { title: "A2A reference", nodes: [{ id: "generalist", label: "Main Agent", kind: "actor", x: 0, y: 0 }, { id: "idp", label: "Identity provider", kind: "resource", x: 200, y: 100 }], steps: [{ from: "generalist", to: "idp", label: "Token exchange #1" }] } : STORY);
   exchangeOne.mockResolvedValue({ ok: true, body: { token, hops: [{ n: 1, label: "exchange one" }] } });
   exchangeTwo.mockResolvedValue({ ok: true, body: { token, hops: [{ n: 1, label: "exchange two" }] } });
   runTool.mockResolvedValue({ ok: true, body: { decision: "PERMIT", hops: [{ n: 1, label: "gateway" }] } });
@@ -213,8 +213,10 @@ describe("published ConsoleViews integration", () => {
   it("a preset fills, immediately submits one run, and carries its returned evidence into Details", async () => {
     render(<App />);
     const preset = await screen.findByTestId("console-prompt-a2a-handoff");
+    expect(await screen.findByTestId("console-reference-diagram")).toBeInTheDocument();
     fireEvent.click(preset);
     await waitFor(() => expect(runTool).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(screen.queryByTestId("console-reference-diagram")).toBeNull());
     expect(exchangeOne).toHaveBeenCalledTimes(1);
     expect(exchangeTwo).toHaveBeenCalledTimes(1);
     expect(screen.getByTestId("turns").textContent).toContain("Handoff");
@@ -338,6 +340,7 @@ describe("published ConsoleViews integration", () => {
     render(<App />);
     expect(await screen.findByTestId("turns")).toBeEmptyDOMElement();
     expect(document.querySelector('[data-empty="true"]')).toBeInTheDocument();
+    expect(await screen.findByTestId("console-reference-diagram")).toBeInTheDocument();
     expect(screen.getByTestId("composer-input")).toBeInTheDocument();
     expect(exchangeOne).not.toHaveBeenCalled();
   });

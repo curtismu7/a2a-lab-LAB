@@ -52,12 +52,17 @@
 }
 .console-intro { min-height: 0; }
 .console-diagram { position: relative; min-height: 0; overflow: auto; }
-[data-empty="true"] .console-diagram__canvas { height: auto !important; min-height: 0; }
+.console-reference-diagram { position: absolute; inset: 0; display: flex; flex-direction: column; }
+.console-reference-diagram > .console-flow-legend { position: absolute; top: 0; left: 0; z-index: 3; }
+.console-reference-diagram > .tp-canvas { flex: 1 1 0; min-height: 0; }
+.console-reference-diagram__note { position: absolute; right: 12px; bottom: 8px; z-index: 3; margin: 0; color: var(--console-muted); font-size: 11px; }
+[data-empty="true"] .console-diagram__canvas { height: 230px !important; min-height: 230px; }
+[data-empty="true"] .console-diagram__canvas > [data-testid="console-empty-run"] { display: none; }
 [data-empty="true"] .console-diagram__resize { display: none; }
 .console-diagram [data-testid="console-empty-run"] { margin: 0; padding: 8px 0 0; }
 .console-diagram__canvas { min-height: 60px; }
 @media (min-width: 601px) {
-  .console-view .console-diagram__canvas:not(:has(.console-empty)) { height: 180px !important; min-height: 180px; }
+  .console-view .console-diagram__canvas:not(:has(.console-empty)) { height: 230px !important; min-height: 230px; }
   .console-intro__head { flex-wrap: nowrap; align-items: baseline; }
   .console-title { font-size: 28px; }
   .console-summary { margin: 4px 0 8px; }
