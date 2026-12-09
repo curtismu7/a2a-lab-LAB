@@ -330,6 +330,18 @@ describe("published ConsoleViews integration", () => {
     expect(exchangeOne).toHaveBeenCalledTimes(1);
   });
 
+  it("sizes the guide and empty diagram to their content instead of stretching them into blank rows", async () => {
+    const { readFileSync } = await import("node:fs");
+    const css = readFileSync("src/console-followup.css", "utf8");
+    expect(css).toMatch(/grid-template-rows:\s*auto auto minmax\(var\(--console-grid-min\), 1fr\)/);
+    expect(css).toMatch(/--console-grid-min:\s*270px/);
+    render(<App />);
+    expect(await screen.findByTestId("turns")).toBeEmptyDOMElement();
+    expect(document.querySelector('[data-empty="true"]')).toBeInTheDocument();
+    expect(screen.getByTestId("composer-input")).toBeInTheDocument();
+    expect(exchangeOne).not.toHaveBeenCalled();
+  });
+
   it("opens the full reference Diagram rather than the returned-only Console request flow", async () => {
     render(<App />);
     await screen.findByTestId("composer-input");
