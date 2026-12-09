@@ -34,40 +34,11 @@ export function viewForHistoryState(state, hash = "") {
 /** App owns the engine; this mounted host projects its current run into the shared Console, never a second runner. */
 export default function ConsoleHost({ controller, story, mode, shellBar, onViewChange, onStartOver, onClear, onScenario, renderDetails, graph }) {
   const { run, tokens, busy, selectedId, runScenario } = controller;
-  // The published kit keeps its committed view in session storage; the host adds no second view state.
-  const latest = useRef({ busy, controller });
-  latest.current = { busy, controller };
-  const publishView = useCallback((view, extra) => {
-    if (view === "console" && window.location.hash !== "#console") {
-      const url = new URL(window.location.href);
-      url.hash = "console";
-      window.history.pushState({ ...window.history.state, consoleView: view }, "", `${url.pathname}${url.search}${url.hash}`);
-    }
-    onViewChange?.(view, extra);
-  }, [onViewChange]);
-  const [, refreshView] = useState(0);
-  useEffect(() => {
-    if (!window.history.state?.consoleView) {
-      window.history.replaceState({ ...window.history.state, consoleView: startConsoleViewOf("/a2a-lab/", "console") }, "", window.location.href);
-    }
-    // Back/Forward restores the existing kit state. Fresh ordinary hashes still show Details.
-    const on = (event) => {
-      // HashChangeEvent has no reliable state in all browsers; popstate carries the destination entry.
-      if (event.type !== "popstate") return;
-      const { busy: currentBusy, controller: currentController } = latest.current;
-      // A busy or resetting scenario navigation is rejected by App; do not independently turn it into Details.
-      if (currentBusy || currentController.locked?.() || currentController.working.current) return;
-      const next = viewForHistoryState(event.state, window.location.hash);
-      if (next !== startConsoleViewOf("/a2a-lab/", "console")) {
-        const control = document.querySelector('[data-testid="extra-view-switch"]');
-        if (control) control.click();
-        else if (next === "details") openDetailsView({ mount: true });
-      }
-      refreshView((n) => n + 1);
-    };
-    window.addEventListener("popstate", on);
-    return () => window.removeEventListener("popstate", on);
-  }, []);
+  // App owns history and the shared selector; the mounted kit owns the actual view and agent portal.
+  // Keep the kit callback stable: an App tab update is not a new kit view transition.
+  const viewCallback = useRef(onViewChange);
+  useEffect(() => { viewCallback.current = onViewChange; }, [onViewChange]);
+  const publishView = useCallback((view, extra) => { viewCallback.current?.(view, extra); }, []);
   const [turns, setTurns] = useState([]);
   const [history, setHistory] = useState([]);
   const [draft, setDraft] = useState("");

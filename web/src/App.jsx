@@ -9,7 +9,7 @@ import ShellBar from "./top-menu/ShellBar.jsx";
 import { applyFontSize } from "./top-menu/TopMenu.jsx";
 import ConsoleHost, { openConsoleView, openDetailsView } from "./ConsoleHost.jsx";
 import { startConsoleViewOf } from "./agent-run/ConsoleViews.jsx";
-import usePageTabs, { pageRoute } from "./usePageTabs.js";
+import usePageTabs, { pageRoute, tabForHistoryState } from "./usePageTabs.js";
 import useA2aRun from "./useA2aRun.js";
 import "./agent-run/agent-run.css";
 import "./agent-run/console.css";
@@ -103,7 +103,6 @@ function LoadedApp({ story, info, vertical, setVertical, graph, theme, setTheme,
     setConsoleView(next);
   }, []);
   const [kitExtra, setKitExtra] = useState(null);
-  const onConsoleView = useCallback((view, extra) => { publishView(view); setKitExtra(extra); }, [publishView]);
   useEffect(() => {
     const on = (event) => {
       if (event.target && /^(INPUT|TEXTAREA|SELECT)$/.test(event.target.tagName)) return;
@@ -153,17 +152,38 @@ function LoadedApp({ story, info, vertical, setVertical, graph, theme, setTheme,
   const select = useCallback((id) => {
     setRequested(null);
     const next = id === "console" ? "console" : "details";
-    if (next !== consoleViewRef.current) openConsoleView(next);
-    // Neither destination executes a run; Back/Forward follows the same mounted kit switch.
+    if (next !== consoleViewRef.current || id === "gate") openConsoleView(next);
+    // Neither destination executes a run. The mounted kit and primary tabs share one history route.
   }, []);
-  const { tab, selectTab } = usePageTabs({ pages: TABS, initialTab: "gate", onSelect: select });
+  const selectFromHistory = useCallback(() => {
+    const route = tabForHistoryState(window.history.state, window.location.hash, TABS);
+    if (!route.scenario) select(route.tab);
+  }, [select]);
+  const { tab, selectTab, publishRoute } = usePageTabs({ pages: TABS, initialTab: "gate", onSelect: select });
+  const onConsoleView = useCallback((view, extra) => {
+    publishView(view);
+    setKitExtra(extra);
+    // Preserve Diagram or Talk track instead of forcing Gate on a kit round trip.
+    const previous = window.history.state?.a2aTab;
+    const restore = TABS.some((item) => item.id === previous && item.id !== "console") ? previous : "gate";
+    const destination = view === "console" ? "console" : tab !== "console" ? tab : restore;
+    if (view === "details") publishRoute({ tab: restore, scenario: null });
+    const outgoing = selectTab(destination);
+    // The Console entry remembers the Details tab that it came from.
+    if (view === "console" && TABS.some((item) => item.id === outgoing && item.id !== "console")) {
+      window.history.replaceState({ ...window.history.state, a2aTab: outgoing }, "", window.location.href);
+    }
+  }, [publishView, publishRoute, selectTab, tab]);
   useEffect(() => {
-    // ConsoleViews publishes its committed view in an effect; never update App during that child's render.
-    if (location.hash === "#console" && consoleView === "details") selectTab("gate");
-  }, [consoleView, selectTab]);
+    // Hash destinations emit popstate and hashchange in Chromium. Consume only the latter:
+    // handling both would issue opposite kit switches before ConsoleViews commits its next view.
+    window.addEventListener("hashchange", selectFromHistory);
+    return () => window.removeEventListener("hashchange", selectFromHistory);
+  }, [selectFromHistory]);
   const currentTab = tab === "console" ? "gate" : tab;
   const pickScenario = useCallback((id) => {
-    try { sessionStorage.setItem(AUTHORED_SCENARIO, id); window.history.replaceState(window.history.state, "", `#scenario-${id}`); } catch { /* embedded page */ }
+    // A run is not a new view: keep its Console/Details destination in history.
+    try { sessionStorage.setItem(AUTHORED_SCENARIO, id); } catch { /* embedded page */ }
     setRequested(id);
   }, []);
   const clearConversation = useRef(null);

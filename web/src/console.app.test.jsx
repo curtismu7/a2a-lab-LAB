@@ -75,6 +75,86 @@ describe("published ConsoleViews integration", () => {
     expect(exchangeOne).not.toHaveBeenCalled();
   });
 
+  it("restores a busy Back destination and its tab without waiting for the run", async () => {
+    let releaseExchange;
+    exchangeOne.mockReturnValue(new Promise((resolve) => { releaseExchange = resolve; }));
+    render(<App />);
+    await screen.findByTestId("composer-input");
+    fireEvent.click(screen.getByTestId("nav-gate"));
+    expect(await screen.findByTestId("lab-details")).toBeTruthy();
+    fireEvent.click(screen.getByTestId("nav-console"));
+    expect(await screen.findByTestId("console-view")).toBeTruthy();
+    fireEvent.click(screen.getByTestId("console-prompt-a2a-handoff"));
+    await waitFor(() => expect(exchangeOne).toHaveBeenCalledTimes(1));
+    fireEvent.click(screen.getByTestId("nav-diagram"));
+    expect(await screen.findByTestId("full-diagram")).toBeTruthy();
+    window.history.back();
+    await waitFor(() => expect(window.location.hash).toBe("#console"));
+    expect(await screen.findByTestId("console-view")).toBeTruthy();
+    expect(screen.getByTestId("nav-console")).toHaveAttribute("aria-current", "page");
+    releaseExchange({ ok: true, body: { token, hops: [{ n: 1, label: "late exchange" }] } });
+    await waitFor(() => expect(runTool).toHaveBeenCalledTimes(1));
+    expect(screen.getByTestId("console-view")).toBeTruthy();
+    expect(window.location.hash).toBe("#console");
+  });
+
+  it("returns the kit to the previous Diagram destination without inserting Gate", async () => {
+    render(<App />);
+    await screen.findByTestId("composer-input");
+    fireEvent.click(screen.getByTestId("nav-diagram"));
+    expect(await screen.findByTestId("full-diagram")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Console view" }));
+    expect(await screen.findByTestId("console-view")).toBeTruthy();
+    expect(window.location.hash).toBe("#console");
+    fireEvent.click(screen.getByRole("button", { name: "Show details" }));
+    expect(await screen.findByTestId("full-diagram")).toBeTruthy();
+    expect(window.location.hash).toBe("#diagram");
+    expect(window.history.state.a2aTab).toBe("diagram");
+    expect(window.history.state.consoleView).toBe("details");
+    fireEvent.click(screen.getByTestId("nav-console"));
+    expect(await screen.findByTestId("console-view")).toBeTruthy();
+    window.history.back();
+    await waitFor(() => expect(window.location.hash).toBe("#diagram"));
+    expect(await screen.findByTestId("full-diagram")).toBeTruthy();
+    window.history.forward();
+    await waitFor(() => expect(window.location.hash).toBe("#console"));
+    expect(await screen.findByTestId("console-view")).toBeTruthy();
+    expect(exchangeOne).not.toHaveBeenCalled();
+  });
+
+  it("the Console guide link opens Details rather than only changing the hash", async () => {
+    render(<App />);
+    await screen.findByTestId("composer-input");
+    fireEvent.click(screen.getByRole("link", { name: "More about A2A" }));
+    await waitFor(() => expect(window.location.hash).toBe("#gate"));
+    expect(await screen.findByTestId("lab-details")).toBeTruthy();
+    expect(screen.getByTestId("nav-gate")).toHaveAttribute("aria-current", "page");
+    expect(exchangeOne).not.toHaveBeenCalled();
+  });
+
+  it("Back during a Console run restores the current tab and its pending run", async () => {
+    let releaseExchange;
+    exchangeOne.mockReturnValue(new Promise((resolve) => { releaseExchange = resolve; }));
+    render(<App />);
+    await screen.findByTestId("composer-input");
+    fireEvent.click(screen.getByTestId("nav-diagram"));
+    expect(await screen.findByTestId("full-diagram")).toBeTruthy();
+    fireEvent.click(screen.getByTestId("nav-console"));
+    expect(await screen.findByTestId("console-view")).toBeTruthy();
+    fireEvent.click(screen.getByTestId("console-prompt-a2a-handoff"));
+    await waitFor(() => expect(exchangeOne).toHaveBeenCalledTimes(1));
+    expect(window.location.hash).toBe("#console");
+    window.history.back();
+    await waitFor(() => expect(window.location.hash).toBe("#diagram"));
+    expect(await screen.findByTestId("full-diagram")).toBeTruthy();
+    expect(screen.getByTestId("nav-diagram")).toHaveAttribute("aria-current", "page");
+    releaseExchange({ ok: true, body: { token, hops: [{ n: 1, label: "late exchange" }] } });
+    await waitFor(() => expect(runTool).toHaveBeenCalledTimes(1));
+    expect(await screen.findByTestId("full-diagram")).toBeTruthy();
+    expect(screen.getByTestId("turn-answer-text").textContent).toContain("PERMITTED");
+    expect(window.location.hash).toBe("#diagram");
+  });
+
   it("a preset fills, immediately submits one run, and carries its returned evidence into Details", async () => {
     render(<App />);
     const preset = await screen.findByTestId("console-prompt-a2a-handoff");

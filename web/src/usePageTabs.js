@@ -9,6 +9,15 @@ export function pageRoute(hash, pages = []) {
   return { tab: pages.some((p) => p.id === value) ? value : (pages[0]?.id ?? null), scenario: null };
 }
 
+// Every in-app destination owns both layers: Console or Details plus its Details tab.
+export function tabForHistoryState(state, hash, pages = [], initialTab = "gate") {
+  const route = pageRoute(hash, pages);
+  if (route.scenario) return { ...route, tab: initialTab };
+  if (hash === "#console") return { ...route, tab: "console" };
+  if (pages.some((page) => page.id === state?.a2aTab) && (!hash || hash === `#${state.a2aTab}`)) return { ...route, tab: state.a2aTab };
+  return { ...route, tab: pages.some((page) => page.id === route.tab) && route.tab !== "console" ? route.tab : initialTab };
+}
+
 export default function usePageTabs({ pages, initialTab = "gate", onRoute, onSelect }) {
   const [tab, setTab] = useState(() => {
     if (typeof window === "undefined") return initialTab;
@@ -19,11 +28,10 @@ export default function usePageTabs({ pages, initialTab = "gate", onRoute, onSel
   latest.current = { pages, initialTab, onRoute, onSelect };
   useEffect(() => {
     if (typeof window === "undefined") return undefined;
-    const on = () => {
-      const route = pageRoute(window.location.hash, latest.current.pages);
-      const next = route.scenario ? latest.current.initialTab : route.tab;
-      setTab(next);
-      latest.current.onRoute?.({ ...route, tab: next });
+    const on = (event) => {
+      const route = tabForHistoryState(event.state, window.location.hash, latest.current.pages, latest.current.initialTab);
+      setTab(route.tab);
+      latest.current.onRoute?.(route);
     };
     window.addEventListener("hashchange", on);
     window.addEventListener("popstate", on);
@@ -35,17 +43,25 @@ export default function usePageTabs({ pages, initialTab = "gate", onRoute, onSel
   const selectTab = useCallback((id) => {
     const current = latest.current;
     if (!current.pages.some((p) => p.id === id)) return;
+    const originalTab = window.history.state?.a2aTab;
     const changed = window.location.hash !== `#${id}`;
+    // The kit publishes its view before this call; publish the matching tab first.
+    current.onRoute?.(tabForHistoryState({ a2aTab: id }, `#${id}`, current.pages, current.initialTab));
     setTab(id);
     try {
       const u = new URL(window.location.href);
       u.hash = id;
-      const state = { ...window.history.state, consoleView: id === "console" ? "console" : "details" };
+      const state = { ...window.history.state, a2aTab: id, consoleView: id === "console" ? "console" : "details" };
       // A kit view switch can precede this lab callback; reconcile its hash in this destination entry.
       if (changed) window.history.pushState(state, "", `${u.pathname}${u.search}${u.hash}`);
       else window.history.replaceState(state, "", `${u.pathname}${u.search}${u.hash}`);
     } catch { /* an embedded DOM without history still has its in-memory tab */ }
     current.onSelect?.(id);
+    return originalTab;
   }, []);
-  return { tab, selectTab, route: typeof window === "undefined" ? { tab: initialTab, scenario: null } : pageRoute(window.location.hash, pages) };
+  const publishRoute = useCallback((route) => {
+    if (latest.current.pages.some((page) => page.id === route.tab)) setTab(route.tab);
+    latest.current.onRoute?.(route);
+  }, []);
+  return { tab, selectTab, publishRoute, route: typeof window === "undefined" ? { tab: initialTab, scenario: null } : pageRoute(window.location.hash, pages) };
 }
