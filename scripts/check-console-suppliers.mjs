@@ -5,8 +5,9 @@ import fs from "node:fs";
 import path from "node:path";
 import { execFileSync } from "node:child_process";
 
-export const CONSOLE = "a7c10780140d55ddd0223e454deb38cda9877584";
-export const COMPANIONS = "54408bc9c797b7220178d59cc2bfd07a5a0dd74d";
+// #1243 merged the first-viewport standard. Never use an open supplier PR or worktree.
+export const CONSOLE = "2a9733c8d1e7ef87de0b12a7e902bc3934f6e315";
+export const COMPANIONS = CONSOLE;
 const meta = execFileSync("git", ["rev-parse", "--show-toplevel"], { cwd: path.resolve(import.meta.dirname, "../../.."), encoding: "utf8" }).trim();
 const revision = (kit) => ["agent-run", "top-menu", "diagram-kit"].includes(kit) ? CONSOLE : COMPANIONS;
 const list = (rev, folder) => execFileSync("git", ["-C", meta, "ls-tree", "-r", "--name-only", rev, folder], { encoding: "utf8" }).trim().split("\n").filter(Boolean);
@@ -34,7 +35,7 @@ export function verifyLayout(root) {
     ...folder(COMPANIONS, "shared/floating-dialog", path.join(root, "web/src/floating-dialog"), ["floating-dialog.sha256"], ["floating-dialog.sha256"]),
     ...folder(COMPANIONS, "shared/error-boundary", path.join(root, "web/src/error-boundary")),
     ...folder(CONSOLE, "shared/agent-run", path.join(root, "web/src/agent-run"), ["agent-run.sha256"], ["agent-run.sha256"]),
-    ...folder(CONSOLE, "shared/top-menu", path.join(root, "web/src/top-menu"), ["top-menu.sha256"], ["top-menu.sha256", "top-menu.css.sha256"]),
+    ...folder(CONSOLE, "shared/top-menu", path.join(root, "web/src/top-menu"), ["top-menu.sha256"], ["top-menu.sha256", "top-menu.css.sha256", "pageScroll.test.jsx"]),
     ...folder(CONSOLE, "agent-ui-mocks/web/public/branding", path.join(root, "web/public/branding")),
   ];
   // Rule 24 requires the shared JsonPane at components/. The sibling json/ copy satisfies agent-run tests.

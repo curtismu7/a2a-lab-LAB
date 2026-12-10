@@ -27,6 +27,6 @@ describe("vendored diagram-kit", () => {
         covered.push(path.relative(dir, path.join(base, file)));
       }
     }
-    expect([...new Set(covered)].sort()).toEqual(files.filter((file) => !manifests.includes(file) && !file.endsWith("README.md")));
+    expect([...new Set(covered)].sort()).toEqual(files.filter((file) => !file.endsWith(".sha256") && !file.endsWith("README.md")));
   });
 });
