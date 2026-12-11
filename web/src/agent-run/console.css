@@ -263,6 +263,37 @@
 .console-modal .fullscreen__bar button:hover { background: var(--console-page); }
 .console-modal .console-modal__body { flex: 1 1 auto; min-height: 0; overflow: auto; padding: 16px; background: var(--console-page); color: var(--console-text); }
 .console-modal .console-modal__body > * { min-width: 0; }
+main.console-view .console-intro.console-intro--compact { display: block; grid-template-areas: none; margin-bottom: 8px; }
+main.console-view .console-intro--compact .console-intro__head { display: flex; grid-area: auto; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px 24px; padding-bottom: 0; }
+.console-intro--compact .console-intro__links { display: flex; align-items: center; gap: 24px; flex: none; }
+main.console-view .console-intro--compact .console-summary { grid-area: auto; margin: 6px 0 0; font-size: 0.8125rem; line-height: 1.45; }
+.console-intro--compact .console-intro__how { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 44px; padding: 7px 0; border: 0; background: none; color: var(--console-link); font-size: 0.8125rem; font-weight: 600; cursor: pointer; }
+.console-intro--compact .console-intro__how svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; transition: transform 180ms ease; }
+.console-intro--compact .console-intro__how[aria-expanded="true"] svg { transform: rotate(180deg); }
+main.console-view .console-intro--compact .console-intro__footer { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 0 20px; margin-top: 2px; }
+main.console-view .console-intro--compact .console-intro__footer .console-api-guide { min-width: 0; margin: 0; padding: 0; border: 0; }
+.console-intro--compact .console-intro__footer .console-api-guide > summary { display: flex; align-items: center; width: fit-content; min-height: 44px; padding: 7px 0; font-size: 0.8125rem; }
+.console-intro--compact .console-intro__footer .console-api-guide dl { margin: 8px 0 0; padding: 16px 0 0; border-top: 1px solid var(--console-border); }
+.console-intro--compact .console-intro__footer:has(.console-api-guide[open]) .console-intro__hint { display: none; }
+.console-intro--compact .console-intro__hint { color: var(--console-muted); font-size: 0.8125rem; }
+.console-intro--compact .console-intro__journey { padding: 12px 0 0; margin: 6px 0 0; border-top: 1px solid var(--console-border); }
+.console-intro--compact .console-intro__journey[hidden] { display: none; }
+.console-intro--compact .console-intro__journey .console-journey { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.console-intro--compact .console-intro__journey .console-journey strong,
+.console-intro--compact .console-intro__journey .console-journey span { font-size: 0.8125rem; line-height: 1.3; }
+/* Preserve the complete idle greeting even when a retained host later makes its
+   transcript flex and its body shrinkable. Ordinary turns keep their own scroller. */
+main.console-view:has(> .console-intro.console-intro--compact) [data-flow="console"] .agentcol__body:has(.starters) { min-height: max-content; }
+main.console-view:has(> .console-intro.console-intro--compact) [data-flow="console"] .agentcol__body:has(.starters) > .agentcol__scroll { min-height: max-content; height: auto; }
+@media (max-width: 600px) {
+  .console-intro--compact .console-intro__head { align-items: flex-start; gap: 2px 16px; }
+  .console-intro--compact .console-intro__links { flex-direction: column-reverse; align-items: flex-end; gap: 0; }
+  .console-intro--compact .console-intro__hint { display: none; }
+  .console-intro--compact .console-intro__journey .console-journey { grid-template-columns: minmax(0, 1fr); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .console-intro--compact .console-intro__how svg { transition: none; }
+}
 .console-modal .sdp { margin: 0; }
 .console-modal .sdp__cols { align-items: start; }
 .console-modal .sdp__col { min-width: 0; }
@@ -405,6 +436,11 @@
 .console-grid[data-stacked="true"] [data-flow="console"] .agentcol__compose { flex-shrink: 0; }
 @media (max-width: 900px) {
   .console-view { max-width: none; }
+  /* Compact teaching retains work-first ordering even when the lab's later
+     legacy integration rules override the supplier's base order. */
+  main.console-view > .console-intro.console-intro--compact { order: 3; }
+  main.console-view:has(> .console-intro.console-intro--compact) > .console-grid { order: 1; }
+  main.console-view:has(> .console-intro.console-intro--compact) > .console-diagram { order: 2; }
   .console-journey { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .console-grid:not([data-seven-tracks]) { grid-template-columns: minmax(0, 1fr); grid-auto-rows: min-content; height: auto; max-height: none; overflow: visible; }
   .console-grid:not([data-seven-tracks]) > .console-chat, .console-grid:not([data-seven-tracks]) > .console-trace, .console-grid:not([data-seven-tracks]) > .console-tokens { border-left: 0; }

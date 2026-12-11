@@ -1,5 +1,5 @@
 import PingSpinner from "./PingSpinner";
-import { Children, isValidElement, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { Children, isValidElement, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import ShellBar from "../top-menu/ShellBar.jsx";
 import { AgentHoldContext, AgentPresetContext, AgentSlotProvider, AgentSlot } from "./AgentSlot";
@@ -113,15 +113,28 @@ const DEFAULT_STEPS = [
   { label: "Checks happen", text: "Only the requests and policy decisions this run reports become evidence." },
   { label: "You inspect the run", text: "Activity, tokens and Show details reveal what was actually recorded." },
 ];
+function IntroDisclosure({ label, className = "", onSummaryKeyDown, children }) {
+  const id = `${useId()}-content`;
+  return <details className={className}><summary aria-controls={id} onKeyDown={onSummaryKeyDown}>{label}</summary><div id={id}>{children}</div></details>;
+}
+const discloseWithSpace = (event) => {
+  if (event.key !== " " || event.repeat) return;
+  event.preventDefault();
+  const disclosure = event.currentTarget.parentElement;
+  disclosure.open = !disclosure.open;
+};
 function ConsoleIntro({ intro }) {
   const { title = "Agent Console", summary = "Ask the agent a question, then inspect the recorded requests, responses and tokens." } = intro || {};
   const steps = Array.from({ length: 4 }, (_, i) => intro?.steps?.[i] || DEFAULT_STEPS[i]);
   const apis = intro?.apis?.length ? intro.apis : [{ term: "The run’s API calls", description: "Choose a preset or send a message. The Activity panel shows the actual request and response for each recorded step; no example host is invented for this lab." }];
-  return <header className="console-intro">
-    <div className="console-intro__head"><h1 className="console-title">{title}</h1>{intro?.help && <a className="console-help" href={intro.help.href}>{intro.help.label}</a>}</div>
+  const journey = <ol className="console-journey" aria-label="How the agent works">{steps.map(({ label, text }, i) => <li key={`${label}:${i}`}><strong>{label}</strong><span>{text}</span></li>)}</ol>;
+  const apiGuide = <IntroDisclosure label="Understand the APIs" className="console-api-guide" onSummaryKeyDown={intro?.compact ? discloseWithSpace : undefined}><dl>{apis.map(({ term, description, example }) => <div key={term}><dt>{term}</dt><dd>{description}{example && <span className="console-api-guide__call"><span className="console-api-guide__label">Example API call</span><code className="console-api-guide__example">{example}</code></span>}</dd></div>)}</dl></IntroDisclosure>;
+  const [howOpen, setHowOpen] = useState(false);
+  const howId = `${useId()}-how`;
+  return <header className={`console-intro${intro?.compact ? " console-intro--compact" : ""}`} data-testid="console-intro">
+    <div className="console-intro__head"><h1 className="console-title">{title}</h1>{intro?.compact ? <div className="console-intro__links">{intro?.help && <a className="console-help" href={intro.help.href}>{intro.help.label}</a>}<button type="button" className="console-intro__how" aria-expanded={howOpen} aria-controls={howId} onClick={() => setHowOpen((open) => !open)}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6" /></svg><span>How it works</span></button></div> : intro?.help && <a className="console-help" href={intro.help.href}>{intro.help.label}</a>}</div>
     <p className="console-summary">{summary}</p>
-    <ol className="console-journey" aria-label="How the agent works">{steps.map(({ label, text }, i) => <li key={`${label}:${i}`}><strong>{label}</strong><span>{text}</span></li>)}</ol>
-    <details className="console-api-guide"><summary>Understand the APIs</summary><dl>{apis.map(({ term, description, example }) => <div key={term}><dt>{term}</dt><dd>{description}{example && <span className="console-api-guide__call"><span className="console-api-guide__label">Example API call</span><code className="console-api-guide__example">{example}</code></span>}</dd></div>)}</dl></details>
+    {intro?.compact ? <><div className="console-intro__footer">{apiGuide}<span className="console-intro__hint">Start with a preset below, or type your own request.</span></div><div className="console-intro__journey" id={howId} hidden={!howOpen}>{journey}</div></> : <>{journey}{apiGuide}</>}
   </header>;
 }
 

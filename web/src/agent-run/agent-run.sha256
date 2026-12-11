@@ -1,11 +1,11 @@
-# sha256 of the files apps copy unchanged into web/src/agent-run/. Re-pin in shared/agent-run: shasum -a 256 $(tail -n +2 agent-run.sha256 | sed "s/^.*  //")
+# sha256 of the files apps copy unchanged into web/src/agent-run/. Re-pin in shared/agent-run: node checkPin.mjs --write
 71606ad1c62246fef502122871da07d7d47c61a187cd06dd431e1e123a5db469  AgentColumn.jsx
 175f58f7736309fded84c039e018ce5cfe691e513d2e7504e8436fc918eda018  AgentRunLayout.jsx
 52822d15324754ad268875ceb7e45578bfce69e456846d13531420c8e536120b  AgentSlot.jsx
 4d8a442c056d5c59b1afb84fd456623116fd080648769a00d01b8ee437923b01  Beat.jsx
 db9dd63d8c02969319757d510b4a75a41f86521a78fb1b0fb562b708d02db111  ConsoleFlow.jsx
-e34bedfaac6cc77792c32d27c269ba26ddba8154dc3ad80e527ac4e651fad77d  ConsoleViews.jsx
-b1c9074c33ac4c648bdbee3e2df72623b3fa7b23f9a44e1c5ea6ff2b279f2db4  ConsoleViews.test.jsx
+0ce96f825388e6a7fa1e84fa0f2d2f97317c10ba5769718d24ddd20080c0e994  ConsoleViews.jsx
+70ed97d86321a71090b884a9dd98e28e17cba3b5cd825bb63b65e658e2241f39  ConsoleViews.test.jsx
 e82c89d7cb8a9939c7b5997101352e341617e81b266245cd2a5591b623862d0a  ConsumerStarter.jsx
 a715742042c2e45d013a765a8831af4e6b16a038b9f859af2930f8eb3655f0b8  ConsumerViews.jsx
 e7945827eefb8d5f6a962c59b8aac51722d85a01757ba0ee4eb9374e3019b5c4  CopyButton.jsx
@@ -31,7 +31,8 @@ a787935451540ec298e4b088535e95667e22144b252df399dc604b3ee02886a9  agentPlacement
 62c0f68d596b2d26591ecfa89046be008e237eeebd40e89beab7360892eee78c  branding/ping-logo.png
 bbcf540aa12a528805c7897afba70ef831c8d3c040ddcd850e921973f4465ef2  chatControls.test.jsx
 68b7ced5f11ef1867130cca33aaddeb719b3b12c55156a4219b3ef00c2a2afd9  chatResume.js
-cbfad826847a6edcbd882af288fe4b5df5030ec63948189f8efd53f206514d95  console.css
+cbfa4f93085fb8106cb8c021898620011365f00eb6886717133af9d300e00998  checkPin.mjs
+6a8d3f5ab297e4ed76ade5f67be35561f5fd55d9f8ce0fba07f0d11e830e52ee  console.css
 a1415330568bd1a5ca9e10a921a01c68233d1e33195c8d197cd99ea816045bfb  consumer.css
 f5b32da3651e9b264627c69f4ba1a81f0c94e47393ccb67a9f61e4cd959583f7  consumer.test.jsx
 731f065aabc2b660643df7499e657f4991c5712fe8208ec1e82f682355953146  consumerStory.test.jsx

@@ -4,7 +4,7 @@ import { A2A_CONSOLE_GUIDE } from "./consoleGuide.js";
 describe("A2A Console teaching data", () => {
   it("auto-submits a filled preset, teaches four steps and documents reserved-host API examples", () => {
     expect(A2A_CONSOLE_GUIDE.title).toBeTruthy();
-    expect(A2A_CONSOLE_GUIDE.summary).toBeTruthy();
+    expect(A2A_CONSOLE_GUIDE.summary).toBe("A generalist delegates to a specialist. Scoped tokens preserve who acts; the gateway checks permitted scope before routing—no password sharing.");
     expect(A2A_CONSOLE_GUIDE.steps).toHaveLength(4);
     expect(A2A_CONSOLE_GUIDE.steps[0].text).toMatch(/immediately submits/);
     expect(A2A_CONSOLE_GUIDE.steps[0].text).not.toMatch(/review it before sending/);
