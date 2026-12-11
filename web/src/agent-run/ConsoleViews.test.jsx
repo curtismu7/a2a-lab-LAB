@@ -826,7 +826,7 @@ describe("Console route placement", () => {
     expect(apis.closest("details").open).toBe(false);
     expect(apis).not.toHaveAttribute("aria-expanded");
     const links = screen.getByRole("heading", { name: "Agent Console" }).parentElement.querySelector(".console-intro__links");
-    expect(Array.from(links.children).map((node) => node.textContent)).toEqual(["How it works", "More about A2A"]);
+    expect(Array.from(links.children).map((node) => node.textContent)).toEqual(["More about A2A", "How it works"]);
 
     fireEvent.click(steps);
     expect(steps).toHaveAttribute("aria-expanded", "true");
@@ -875,6 +875,9 @@ describe("Console route placement", () => {
     expect(css).toContain("main.console-view .console-intro--compact .console-summary { grid-area: auto;");
     expect(css).toContain(".console-intro--compact .console-intro__links { display: flex; align-items: center; gap: 24px;");
     expect(css).toContain(".console-intro--compact .console-intro__how { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 44px;");
+    expect(css).toContain("padding: 14px 18px; border-radius: var(--r-lg); background: var(--box-dark); color: var(--on-box);");
+    expect(css).toContain("main.console-view .console-intro--compact .console-title { color: var(--on-box); font-size: 24px; }");
+    expect(css).toContain(".console-intro--compact :is(a, button, summary):focus-visible { outline-color: var(--on-box-line); }");
     expect(css).toContain(".console-intro--compact .console-intro__links { flex-direction: column; align-items: flex-end; gap: 0; }");
     expect(css).not.toContain(".console-intro--compact .console-intro__links { flex-direction: column-reverse;");
     expect(css).toContain(".console-intro--compact .console-intro__journey[hidden] { display: none; }");
