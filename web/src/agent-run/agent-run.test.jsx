@@ -412,8 +412,12 @@ describe("useRevealedHops", () => {
     expect(result.current.held).toBe(true);
     expect(result.current.playing).toBe(false);
     expect(result.current.done).toBe(false);
+    act(() => { result.current.stepBack(); });
+    expect(result.current.held).toBe(false); // the visible cursor moved; the approval did not
+    expect(result.current.unresolvedHeld).toBe(true);
     rerender({ hops: UC1_RUN, runKey: "a", intervalMs: 100 });
     expect(result.current.held).toBe(false);
+    expect(result.current.unresolvedHeld).toBe(false);
     act(() => { vi.advanceTimersByTime(3000); });
     expect(result.current.revealed).toBe(UC1_RUN.length);
     expect(result.current.done).toBe(true);
@@ -1975,10 +1979,14 @@ describe("the Console route fit keeps a small diagram large (the Reset control's
     return root;
   };
   test("a 1500 x 179 canvas with its Reset control fits a two-actor diagram at a readable zoom, never the 0.2 floor", async () => {
+    vi.useRealTimers(); // Direct RAF in the fit loop must not inherit a preceding suite's fake timers.
+    // Avoid waiting for a first browser paint: continuous jsdom suites may run wholly offscreen.
+    vi.stubGlobal("requestAnimationFrame", (callback) => setTimeout(() => callback(performance.now()), 0));
     const written = [];
     const flow = { getViewport: () => ({ x: 0, y: 0, zoom: 1 }), setViewport: async (viewport) => { written.push(viewport); } };
     const fitted = await fitConsoleRoutes(flow, fakeCanvas(1500, 179), { expectedPaths: 1, minZoom: 0.2 });
     expect(fitted).toBe(true);
     expect(written.at(-1).zoom).toBeGreaterThan(0.5);
+    vi.unstubAllGlobals();
   });
 });

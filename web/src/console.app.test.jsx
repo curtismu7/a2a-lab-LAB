@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 
 vi.mock("./api", () => ({
   getJson: vi.fn(), resetWorkspace: vi.fn(async () => true), setMode: vi.fn(),
@@ -55,10 +55,15 @@ describe("published ConsoleViews integration", () => {
     expect(header.compareDocumentPosition(summary) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(document.querySelector(".console-title").compareDocumentPosition(summary) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(document.querySelector(".console-intro__head").nextElementSibling).toBe(summary);
-    expect(summary.nextElementSibling).toHaveClass("console-journey");
-    expect(screen.getByTestId("a2a-header-summary")).toHaveTextContent("Token exchange preserves who is acting");
+    expect(summary.nextElementSibling).toHaveClass("console-intro__footer");
+    expect(screen.getByTestId("a2a-header-summary")).toHaveTextContent("Scoped tokens preserve who acts");
     expect(summary.querySelector(".console-refusal")).toBeNull();
-    expect(document.querySelectorAll(".console-journey > li")).toHaveLength(4);
+    const how = within(screen.getByTestId("console-intro")).getByRole("button", { name: "How it works", expanded: false });
+    expect(within(screen.getByTestId("console-intro")).getByText("Agents discover")).not.toBeVisible();
+    expect(document.querySelectorAll(".console-intro__journey .console-journey > li")).toHaveLength(4);
+    fireEvent.click(how);
+    expect(how).toHaveAttribute("aria-expanded", "true");
+    expect(within(screen.getByTestId("console-intro")).getByText("Agents discover")).toBeVisible();
     expect(document.querySelector(".a2a-console-host")).toHaveAttribute("data-empty", "true");
     expect(getComputedStyle(document.querySelector(".a2a-console-host")).display).toBe("block");
     expect(document.querySelector(".a2a-console-host").style.getPropertyValue("--console-reference-lane")).toBe("var(--sq-stroke-neutral, var(--lane-neutral))");
@@ -402,6 +407,24 @@ describe("published ConsoleViews integration", () => {
     fireEvent.click(screen.getByRole("button", { name: "Show details" }));
     expect(await screen.findByTestId("lab-details")).toBeTruthy();
     expect(exchangeOne).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([false, "reject"])("a preset picked during failed server Reset is retained but never auto-submits (%s)", async (failure) => {
+    let finishReset;
+    resetWorkspace.mockImplementationOnce(() => new Promise((resolve, reject) => { finishReset = () => failure === "reject" ? reject(new Error("offline")) : resolve(false); }));
+    render(<App />);
+    await screen.findByTestId("composer-input");
+    fireEvent.click(screen.getByTestId("reset"));
+    await waitFor(() => expect(resetWorkspace).toHaveBeenCalledTimes(1));
+    fireEvent.click(screen.getByTestId("console-prompt-a2a-plain-act"));
+    finishReset();
+    await waitFor(() => expect(screen.getByTestId("composer-input")).toHaveValue("Plain act"));
+    await new Promise((resolve) => setTimeout(resolve, 800));
+    expect(screen.getByTestId("composer-input")).toHaveValue("Plain act");
+    expect(screen.queryByText(/Started over/)).toBeNull();
+    expect(exchangeOne).not.toHaveBeenCalled();
+    expect(exchangeTwo).not.toHaveBeenCalled();
+    expect(runTool).not.toHaveBeenCalled();
   });
 
   it("does not accept a late run after Reset or submit it again", async () => {

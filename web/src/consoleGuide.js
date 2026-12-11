@@ -1,7 +1,7 @@
 // A2A's teaching layer for the shared Console. These inert mock examples never stand in for run evidence.
 export const A2A_CONSOLE_GUIDE = {
   title: "Delegated agent calls",
-  summary: "Ask the generalist to involve a specialist. Token exchange preserves who is acting and for whom; the gateway checks the specialist and permitted scope before routing the A2A request—without sharing the user’s password.",
+  summary: "A generalist delegates to a specialist. Scoped tokens preserve who acts; the gateway checks permitted scope before routing—no password sharing.",
   steps: [
     { label: "You choose", text: "Pick a delegation, authorization or refusal preset: it fills Chat and immediately submits it once. Typed input waits for Send." },
     { label: "Agents discover", text: "The public Agent Card describes the specialist’s skills and endpoint; it does not grant permission." },

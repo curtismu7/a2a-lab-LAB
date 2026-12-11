@@ -12,7 +12,7 @@ import { norm, tryNext } from "./tryNext";
 import { BUSY, BeatHost } from "./beatHost";
 import { labKey, readJSON, stepsKey, writeJSON } from "./agentPlacement";
 import { useConsumerView } from "./consumerView";
-import { AgentHoldContext, AgentPresetContext } from "./AgentSlot";
+import { AgentHoldContext, AgentPresetContext, AgentResetContext } from "./AgentSlot";
 import { clearChat } from "./chatResume";
 import { STARTUP_GREETING } from "./startupGreeting";
 
@@ -141,42 +141,117 @@ const TYPE_TICK_MS = 25;
 const TYPE_TICKS = 48;
 const typesPicks = () => window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches === false;
 
-function Composer({ composer, turns, inputRef, beatOpen = false, blockedReason = "", evidenceHold = null, preset = null }) {
+function Composer({ composer, turns, inputRef, promptRevision, resetRevisionRef, restorePromptRef, resetPending, resetPendingRef, consumedPresetId, beatOpen = false, liveHold = false, blockedReason = "", evidenceHold = null, preset = null, onCancelPreset = null }) {
   const hintId = useId();
-  const busy = busyOf(composer, turns) || beatOpen || Boolean(blockedReason) || Boolean(evidenceHold);
+  const busy = resetPending || preset?.busy || busyOf(composer, turns) || beatOpen || liveHold || Boolean(blockedReason) || Boolean(evidenceHold);
   const [own, setOwn] = useState("");
   const [pos, setPos] = useState(null); // null: a fresh draft; a number: the prompt from history being shown
   const draft = useRef("");
   const form = useRef(null);
   const fillOnly = useRef(false); // the chosen pick's own mode; console presets use the ordinary auto-send fill
+  const acceptedRevision = useRef(0); // never decreases during an asynchronous Reset
   const pickerCancel = useRef(null);
+  const retainResetPreset = useRef(false);
+  const cancelPreset = () => {
+    if (resetPendingRef.current && retainResetPreset.current) return;
+    retainResetPreset.current = false;
+    preset?.cancel?.();
+  };
   const [picked, setPicked] = useState(null); // a picked prompt waiting in the input to be sent
   const shown = composer.value !== undefined ? composer.value : own;
   const previousPreset = useRef(null);
+  const retainedSendCancelled = useRef(false);
+  const failedResetPreset = useRef(null);
+  if (resetPending && preset && previousPreset.current !== preset) {
+    retainResetPreset.current = true;
+    retainedSendCancelled.current = false;
+  }
+  const presetRef = useRef(preset);
+  presetRef.current = preset;
   const typing = useRef(null);
+  const typingText = useRef(null);
   const stopTyping = () => { clearTimeout(typing.current); typing.current = null; };
+  useEffect(() => {
+    if (preset?.failedReset && previousPreset.current !== preset) {
+      retainedSendCancelled.current = true;
+      retainResetPreset.current = false;
+      failedResetPreset.current = preset.id;
+    }
+    if (resetPending && preset && previousPreset.current !== preset && consumedPresetId.current !== preset.id) {
+      retainResetPreset.current = true;
+      retainedSendCancelled.current = false;
+    }
+  }, [resetPending, preset]);
+  useEffect(() => {
+    if (!onCancelPreset) return undefined;
+    onCancelPreset(() => {
+      // Finish the selected words in the controlled host, but do not turn this
+      // cancellation into a fresh pick or restart its automatic Send timer.
+      if (typingText.current != null) {
+        stopTyping();
+        typingText.current = null;
+        setText(presetRef.current?.text ?? shown);
+      } else {
+        stopTyping(); typingText.current = null;
+      }
+      pickerCancel.current?.(); setPicked(null);
+      retainedSendCancelled.current = true;
+      retainResetPreset.current = false;
+      resetPendingRef.current = false;
+      presetRef.current?.cancel?.();
+    });
+    return () => onCancelPreset(null);
+  }, [onCancelPreset]);
+  // Any editing path cancels automatic Send and can complete the requested words without leaving a half-typed draft.
+  const interruptTyping = () => {
+    if (!typing.current) return null;
+    const requested = typingText.current;
+    stopTyping(); typingText.current = null; pickerCancel.current?.(); setPicked(null); preset?.cancel?.();
+    return requested;
+  };
   useEffect(() => {
     // Releasing Console's pending request also cancels its already filled pick. The picked
     // timer must not restart as an ordinary picker fill when the preset context disappears.
     if (previousPreset.current && !preset) {
+      // A failed Reset explicitly disposes of the request and unlocks in one
+      // coordinator commit. The retained typewriter still owns its selected words;
+      // releasing that request must not erase them or arm another Send timer.
+      if (retainResetPreset.current || retainedSendCancelled.current) { previousPreset.current = preset; return; }
+      // Leaving Console during a typewriter fill cancels its Send, not the requested words.
+      // A host who supplied fillInput=false animates no text to complete.
+      const finished = interruptTyping();
+      stopTyping();
       pickerCancel.current?.();
       setPicked(null);
       previousPreset.current.cancel?.();
+      if (finished !== null) setText(finished);
     }
-    if (previousPreset.current && !preset) stopTyping();
     previousPreset.current = preset;
   }, [preset]);
+  // Unlock does not mean failure: successful Reset deliberately releases the
+  // same retained request. Failed paths dispose of it explicitly before unlock.
   useEffect(() => {
     if (picked === null) return undefined;
-    // A cancelled Console request may never re-arm when its run becomes idle again.
-    if (busy) { pickerCancel.current?.(); setPicked(null); preset?.cancel?.(); return undefined; }
+    // Reset pauses a retained pick, rather than consuming the request it must
+    // visibly refill after the lab clears its draft. Ordinary busy/run behaviour
+    // still cancels both the timer and its automatic-Send request.
+    // A lab's controlled Reset clears its draft at the successful boundary. That
+    // clear is not a visitor edit: retain the request for the refill below.
+    if (resetPendingRef.current && retainResetPreset.current) { pickerCancel.current?.(); return undefined; }
+    // A visible edit always cancels the picked request, including while Reset is holding it.
+    // Otherwise successful Reset would refill the stale preset over the visitor's newer words.
     if (shown !== picked) { pickerCancel.current?.(); setPicked(null); preset?.cancel?.(); return undefined; }
+    if (busy || resetPendingRef?.current) {
+      pickerCancel.current?.();
+      if (!resetPendingRef.current || !retainResetPreset.current) { setPicked(null); preset?.cancel?.(); }
+      return undefined;
+    }
     // fillOnly is the explicit editable-draft opt-out; ordinary fillInput still uses Send's path and blocks.
     const timer = setTimeout(() => {
       pickerCancel.current = null;
       setPicked(null);
       preset?.done?.();
-      if (!fillOnly.current && !busy) form.current?.requestSubmit();
+      if (!fillOnly.current && !composer.preset?.fillOnly && !busy && !resetPendingRef.current && !retainedSendCancelled.current && !preset?.cancelled) form.current?.requestSubmit();
     }, PICK_SEND_MS);
     pickerCancel.current = () => { clearTimeout(timer); pickerCancel.current = null; };
     return () => { pickerCancel.current?.(); preset?.cancel?.(); };
@@ -185,7 +260,14 @@ function Composer({ composer, turns, inputRef, beatOpen = false, blockedReason =
     if (!composer.pickerRef) return undefined;
     composer.pickerRef.current = {
       fill(value, keepDraft = false) {
-        stopTyping(); pickerCancel.current?.(); fillOnly.current = keepDraft; setPos(null); draft.current = value;
+        // Only a fresh fill arms its timer; a failed Reset never re-arms it.
+        retainedSendCancelled.current = Boolean(presetRef.current?.failedReset || (failedResetPreset.current && !presetRef.current));
+        // A preset selected during a Reset remains visible in its pending-fill state;
+        // the consumed request is held until deny plus reset has successfully finished.
+        retainResetPreset.current = resetPendingRef.current;
+        stopTyping(); typingText.current = null; pickerCancel.current?.(); fillOnly.current = keepDraft; setPos(null); draft.current = value;
+        // fillOnly is an immediate editable draft, including when a Console preset follows it.
+        // Only keepDraft (the lab's onFill) opts out of the ordinary/auto-send typewriter delay.
         if (keepDraft || !typesPicks()) { setText(value); setPicked(value); return; }
         setPicked(null);
         const step = Math.max(1, Math.ceil(value.length / TYPE_TICKS));
@@ -194,19 +276,39 @@ function Composer({ composer, turns, inputRef, beatOpen = false, blockedReason =
           typed = Math.min(value.length, typed + step);
           setText(value.slice(0, typed));
           if (typed < value.length) typing.current = setTimeout(tick, TYPE_TICK_MS);
-          else { typing.current = null; setPicked(value); }
+          else { typing.current = null; typingText.current = null; setPicked(value); }
         };
+        typingText.current = value;
         typing.current = setTimeout(tick, TYPE_TICK_MS);
       },
-      cancel() { stopTyping(); pickerCancel.current?.(); setPos(null); setPicked(null); },
-      clear() { stopTyping(); pickerCancel.current?.(); setPos(null); setPicked(null); setText(""); },
+      cancel() { stopTyping(); typingText.current = null; pickerCancel.current?.(); setPos(null); setPicked(null); cancelPreset(); },
+      fail() {
+        stopTyping(); typingText.current = null; pickerCancel.current?.(); setPicked(null);
+        retainedSendCancelled.current = true;
+        retainResetPreset.current = false;
+        presetRef.current?.cancel?.();
+      },
+      reset() {
+        stopTyping(); typingText.current = null;
+        // A retained request is already pinned by its id. A successful Reset
+        // clears that id so release can refill it after the lab has cleared state.
+        if (retainResetPreset.current) { consumedPresetId.current = null; return true; }
+        pickerCancel.current?.(); setPos(null); setPicked(null); cancelPreset();
+        return false;
+      },
+      clear() { stopTyping(); typingText.current = null; pickerCancel.current?.(); setPos(null); setPicked(null); setText(""); },
     };
     return undefined;
   });
   useEffect(() => () => { if (composer.pickerRef) composer.pickerRef.current = null; }, [composer.pickerRef]);
   useEffect(() => stopTyping, []);
   // A run that starts, or an approval that opens, while a pick is still typing calls it off.
-  useEffect(() => { if (busy && typing.current) { stopTyping(); preset?.cancel?.(); } }, [busy]);
+  useEffect(() => {
+    if (!busy || !typing.current) return;
+    // A run or approval cancels automatic Send but still leaves the full requested words editable.
+    const finished = interruptTyping();
+    if (finished !== null) setText(finished);
+  }, [busy]);
   const own_ = useRef(null);
   const input = inputRef || own_;
   const inputId = composer.inputId || "composer-input"; // two agent columns on one page pass different ids
@@ -225,10 +327,33 @@ function Composer({ composer, turns, inputRef, beatOpen = false, blockedReason =
   }
   const controlled = composer.value !== undefined;
   const text = controlled ? composer.value : own;
-  const setText = (v) => (controlled ? composer.onChange(v) : setOwn(v));
+  const setText = (v) => controlled ? composer.onChange(v) : setOwn(v);
+  const editText = (v) => {
+    if (v !== text) {
+      acceptedRevision.current = Math.max(acceptedRevision.current, promptRevision.current + 1);
+      promptRevision.current = acceptedRevision.current;
+      // Only a visible visitor edit enters here; preset fills and history helpers
+      // keep their own contracts. Preserve these exact words over a later lab clear.
+      resetRevisionRef.current = promptRevision.current;
+      restorePromptRef.current = v;
+    }
+    return setText(v);
+  };
+  const visitorEdit = (requested, value) => {
+    // Cancel the timer synchronously, but leave clearing the half-typed request to
+    // the ordinary edit path; a pending fill must never become a visitor revision.
+    if (requested === null && typing.current) { stopTyping(); typingText.current = null; pickerCancel.current?.(); setPicked(null); preset?.cancel?.(); }
+    setPos(null);
+    pickerCancel.current?.();
+    setPicked(null);
+    presetRef.current?.cancel?.();
+    retainedSendCancelled.current = true;
+    retainResetPreset.current = false;
+    return editText(requested !== null ? requested : value);
+  };
   const empty = !String(text).trim();
   const blocked = busy || empty;
-  const why = busyOf(composer, turns) ? "The agent is working. Wait for its answer." : evidenceHold || blockedReason || (beatOpen ? "Respond to the approval request first." : busy ? "The agent is working. Wait for its answer." : empty ? "Type a message to send." : "");
+  const why = busyOf(composer, turns) ? "The agent is working. Wait for its answer." : evidenceHold || blockedReason || (beatOpen || liveHold ? "Respond to the approval request first." : busy ? "The agent is working. Wait for its answer." : empty ? "Type a message to send." : "");
   const history = historyOf(composer, turns);
   const submit = (e) => {
     if (typing.current) { e.preventDefault(); return; } // a half-typed pick is never sent
@@ -246,12 +371,14 @@ function Composer({ composer, turns, inputRef, beatOpen = false, blockedReason =
     }
     if (e.key === "ArrowUp" && history.length) {
       e.preventDefault();
+      interruptTyping();
       const next = pos == null ? history.length - 1 : Math.max(0, pos - 1);
       if (pos == null) draft.current = text;
-      setPos(next); setText(history[next]);
+      setPos(next); editText(history[next]);
     } else if (e.key === "ArrowDown" && pos != null) {
       e.preventDefault();
-      if (pos >= history.length - 1) { setPos(null); setText(draft.current); } else { setPos(pos + 1); setText(history[pos + 1]); }
+      interruptTyping();
+      if (pos >= history.length - 1) { setPos(null); editText(draft.current); } else { setPos(pos + 1); editText(history[pos + 1]); }
     }
   };
   const sug = composer.suggestions;
@@ -259,7 +386,7 @@ function Composer({ composer, turns, inputRef, beatOpen = false, blockedReason =
     <>
       {sug && sug.items && sug.items.length > 0 && (
         <select className="agentcol__suggest" aria-label={sug.label || "Possible prompts for this use case"} value="" data-testid="prompt-suggestions"
-          onChange={(e) => { const hit = sug.items.find((i) => String(i.id) === e.target.value); if (hit) { setPos(null); setText(hit.text); input.current && input.current.focus(); } }}>
+          onChange={(e) => { const hit = sug.items.find((i) => String(i.id) === e.target.value); if (hit) { interruptTyping(); setPos(null); editText(hit.text); input.current && input.current.focus(); } }}>
           <option value="" disabled>{sug.label || "Possible prompts for this use case"}</option>
           {sug.items.map((i) => <option key={i.id} value={i.id}>{i.text}</option>)}
         </select>
@@ -267,8 +394,8 @@ function Composer({ composer, turns, inputRef, beatOpen = false, blockedReason =
       <form ref={form} className={`composer${composer.multiLine ? " composer--multiline" : ""}`} data-preset-pending={preset ? "" : undefined} onSubmit={submit}>
         <label className="sr-only" htmlFor={inputId}>Message the agent</label>
         {composer.multiLine ? <textarea id={inputId} ref={input} value={text} maxLength={composer.maxLength} rows={3} data-testid="composer-input"
-          onChange={(e) => { if (typing.current) { stopTyping(); preset?.cancel?.(); } setPos(null); setText(e.target.value); }} onKeyDown={keys} placeholder={composer.placeholder} /> : <input id={inputId} ref={input} type="text" value={text} maxLength={composer.maxLength} autoComplete="off" data-testid="composer-input"
-          onChange={(e) => { if (typing.current) { stopTyping(); preset?.cancel?.(); } setPos(null); setText(e.target.value); }} onKeyDown={keys} placeholder={composer.placeholder} />}
+          onChange={(e) => { const requested = interruptTyping(); visitorEdit(requested, e.target.value); }} onKeyDown={keys} placeholder={composer.placeholder} /> : <input id={inputId} ref={input} type="text" value={text} maxLength={composer.maxLength} autoComplete="off" data-testid="composer-input"
+          onChange={(e) => { const requested = interruptTyping(); visitorEdit(requested, e.target.value); }} onKeyDown={keys} placeholder={composer.placeholder} />}
         {composer.step && <button type="button" className="composer__step" aria-disabled={composer.step.disabled ? "true" : undefined} title={composer.step.title} onClick={(event) => { if (!composer.step.disabled) composer.step.onStep(event); }} data-testid="composer-step">Step</button>}
         <button type="submit" className="primary" aria-disabled={blocked ? "true" : undefined} aria-describedby={blocked ? hintId : undefined} data-testid="composer-send">
           {busyOf(composer, turns) ? "Running…" : beatOpen ? "Approval required" : "Send"}
@@ -379,7 +506,7 @@ const STORY_WHY = "Not while Story runs. The agent stays in the page until it en
 // ConsoleViews supplies its destination through AgentRunLayout placement.
 
 export default function AgentColumn({ agent, status = "ready", now: nowProp, beat, starter: labStarter, turns = [], renderTurn, scrollKey, chips, picker, foot, composer,
-  folded: controlledFold, onFold, onAnswer, answerRequest: answerProp = 0, onStartOver: ownStartOver, denyHeld: ownDenyHeld, heldAt: ownHeldAt, live, panel }) {
+  folded: controlledFold, onFold, onAnswer, answerRequest: answerProp = 0, onStartOver: ownStartOver, denyHeld: ownDenyHeld, heldAt: ownHeldAt, live, panel, inputRef: suppliedInputRef }) {
   const foldContext = useAgentFold();
   // Criterion 29: inside ConsumerViews the column is the consumer assistant on the site and the full page (no Now line, no tags, the consumer greeting).
   const cv = useConsumerView();
@@ -388,9 +515,18 @@ export default function AgentColumn({ agent, status = "ready", now: nowProp, bea
   const starter = consumer && cv.starter ? cv.starter : labStarter;
   // Criterion 24: where the column sits (dock, float, own window) comes from AgentRunLayout; without it the column is always docked.
   const pl = useAgentPlace();
-  const consolePreset = useContext(AgentPresetContext);
+  const consolePresetContext = useContext(AgentPresetContext);
+  // Direct AgentRunLayout consumers supply the request itself; ConsoleViews also
+  // supplies its draft publisher beside it. Keep both public provider shapes.
+  const consolePreset = consolePresetContext?.request ?? consolePresetContext;
+  const onDraftChange = consolePresetContext?.draftChanged;
+  const onCancelPreset = consolePresetContext?.cancelPreset;
   const evidenceHold = useContext(AgentHoldContext);
-  const pendingPreset = pl?.view === "console" ? consolePreset : null;
+  const finishReset = useContext(AgentResetContext);
+  const pendingPreset = pl?.view === "console" && consolePreset?.text ? consolePreset : null;
+  const resetPreset = useRef(null); // captured before the lab can synchronously clear its request
+  const currentPreset = useRef(pendingPreset);
+  currentPreset.current = pendingPreset;
   const floating = pl?.place === "float";
   const inWindow = pl?.place === "window";
   // Inside AgentRunLayout the layout's fold props win over the column's own, as they did when the layout cloned the column.
@@ -584,7 +720,17 @@ export default function AgentColumn({ agent, status = "ready", now: nowProp, bea
     if (dock) ro.observe(dock);
     return () => ro.disconnect();
   }, [windowDoc]); // eslint-disable-line react-hooks/exhaustive-deps
-  const inputRef = useRef(null);
+  const ownInputRef = useRef(null);
+  const inputRef = suppliedInputRef || ownInputRef;
+  // Console's persistent native-DOM portal is not this section's React ancestor.
+  // Its selected-Prompt state therefore follows the actual composer through this
+  // optional callback, including programmatic fills that do not dispatch input.
+  useEffect(() => { onDraftChange?.(inputRef.current?.value); });
+  // Publish edits through the Composer's controlled value, never through a
+  // competing DOM listener that resets the native target before change dispatches.
+  useEffect(() => {
+    onDraftChange?.(composer?.value ?? inputRef.current?.value);
+  }, [composer?.value, onDraftChange, inputRef, composer?.kind, composer?.multiLine]);
   const beatDock = useRef(null);
   const hadBeat = useRef(false);
   useEffect(() => {
@@ -608,12 +754,30 @@ export default function AgentColumn({ agent, status = "ready", now: nowProp, bea
       desc?.set?.call(inputRef.current, text);
       inputRef.current.dispatchEvent(new Event("input", { bubbles: true }));
     }
+    onDraftChange?.(text); // controlled fill and typewriter do not necessarily emit DOM input
     focusInput();
   };
   const consumedPresetId = useRef(null);
+  const [resetPending, setResetPending] = useState(false);
+  const resetPendingRef = useRef(false);
+  const consoleResetPending = Boolean(consolePresetContext?.resetPending);
+  // Publish the coordinator's lock before any local Reset effect can finish its phase.
+  // Its release is separate from the local deny/Reset completion: the last waiter
+  // to settle may never erase the other owner's still-active lock.
+  if (consoleResetPending) resetPendingRef.current = true;
+  const effectiveResetPending = Boolean(resetPendingRef.current || resetPending || consoleResetPending);
+  const lockReset = (locked) => { resetPendingRef.current = locked; setResetPending(locked); };
   useEffect(() => {
     if (pl?.view !== "console" && consolePreset) {
       fillPicker.current?.cancel(); // stop a pending Send but keep the visitor's edited draft
+      consolePreset.cancel?.();
+      return;
+    }
+    // Away/modal Reset is blocked. A still-live hold after an unsuccessful Reset
+    // likewise cancels its retained request instead of allowing an old approval's Send.
+    if (consolePreset?.text && consumedPresetId.current !== consolePreset.id
+      && (pl?.view !== "console" || (!resetPendingRef.current && holdLive))) {
+      fillPicker.current?.cancel(); // stop a picked timer, but do not discard an unrelated edited draft
       consolePreset.cancel?.();
       return;
     }
@@ -623,9 +787,11 @@ export default function AgentColumn({ agent, status = "ready", now: nowProp, bea
     // An interrupted request retains this id even if a busy prop releases its lock before
     // the context clears; it must not refill or re-arm on a later idle render.
     consumedPresetId.current = consolePreset.id;
+    // Console presets fill under a Reset lock, but their composer timer may not
+    // submit until the complete prerequisite/deny/Reset operation has succeeded.
     // Console presets always auto-send; a fill-only picker choice must not leak into this contract.
     fillInput(consolePreset.text, false);
-  }, [consolePreset, pl?.view]); // eslint-disable-line react-hooks/exhaustive-deps -- a request is consumed once, not on every controlled draft render
+  }, [consolePreset, pl?.view, effectiveResetPending]); // eslint-disable-line react-hooks/exhaustive-deps -- a request is consumed once, not on every controlled draft render
 
   // Criterion 25: "Show each step" (remembered per lab; on while Story runs, without overwriting the choice) and Start over.
   const labId = foldContext.labId;
@@ -643,11 +809,15 @@ export default function AgentColumn({ agent, status = "ready", now: nowProp, bea
   const modalWhy = (inWindow && pl?.modalReason) || "";
   const soWhy = typeof startOverFn !== "function" ? "Start over is not available in this lab. Use Reset the lab in the header."
     : modalWhy; // Top Menu Reset also clears an unsent draft before the first turn.
+  useEffect(() => { if (soWhy && resetPendingRef.current) { fillPicker.current?.fail?.(); lockReset(false); finishReset?.(true); } }, [soWhy, finishReset]);
   const soHint = useId();
   const [soSaid, setSoSaid] = useState("");
   const [soNote, setSoNote] = useState("");
   const generation = useRef(0);
   const soBusy = useRef(false);
+  const promptRevision = useRef(0);
+  const resetRevisionRef = useRef(0);
+  const restorePromptRef = useRef(null);
   const denyFailed = useRef(false);
   // A docked Beat registers its deny only while its approval is still open (beatHost.js), so a granted or refused card is not a hold.
   const beatDeny = useRef(null);
@@ -672,21 +842,39 @@ export default function AgentColumn({ agent, status = "ready", now: nowProp, bea
   useEffect(() => { if (!holdLive) denyFailed.current = false; }, [holdLive]);
   const lastLen = useRef(turns.length);
   useEffect(() => { if (turns.length > lastLen.current) setSoNote(""); lastLen.current = turns.length; }, [turns.length]); // the line stays until the next run
+  const cancelResetPreset = () => {
+    // The composer knows whether this request was picked during Reset. Only its
+    // boundary may stop an old timer without cancelling that retained request.
+    fillPicker.current?.reset?.();
+  };
   const startOver = async () => {
-    if (soWhy || soBusy.current) return;
+    if (soBusy.current) return;
+    if (soWhy) { fillPicker.current?.fail?.(); lockReset(false); finishReset?.(true); return; }
+    // Stop the previous fill without deciding the outcome of this lifecycle.
+    // Failure cancels its retained request before unlock; success refills it.
+    cancelResetPreset();
     // A held call is denied first (owner 2026-12-06), through the docked Beat's own Deny, else the lab's denyHeld. Never approve.
     // With no deny to call, the hold would stay live at the product: that counts as a failed deny, so nothing is cleared.
+    soBusy.current = true; // one attempt owns the complete deny + reset operation
+    lockReset(true); // synchronous, including Console's first automatic preset
+    fillPicker.current?.cancel(); // an accepted Reset stops an automatic Send immediately, even if another preset is picked
+    const resetRevision = promptRevision.current;
+    resetRevisionRef.current = resetRevision;
+    restorePromptRef.current = null;
+    resetPreset.current = currentPreset.current;
     const afterFail = denyFailed.current;
     if ((beatDeny.current || now?.state === "held" || status === "held") && !afterFail) {
       const deny = beatDeny.current || denyHeldFn;
       let result = false;
       if (typeof deny === "function") {
-        soBusy.current = true;
         try { result = await deny(); } catch { result = false; }
-        soBusy.current = false;
       }
-      if (result === BUSY) { setSoNote("An answer to the approval is still on its way. Press Start over again when it has finished."); return; }
+      if (result === BUSY) { soBusy.current = false; fillPicker.current?.fail?.(); lockReset(false); finishReset?.(true); setSoNote("An answer to the approval is still on its way. Press Start over again when it has finished."); return; }
       if (result === false) {
+        soBusy.current = false;
+        fillPicker.current?.fail?.();
+        lockReset(false);
+        finishReset?.(true);
         denyFailed.current = true; // a second Start over clears without a second deny
         setSoNote(`The held call could not be denied at ${heldAtName || "the product"}: deny it there.`);
         return;
@@ -696,20 +884,52 @@ export default function AgentColumn({ agent, status = "ready", now: nowProp, bea
     if (!afterFail) setSoNote("");
     generation.current += 1;
     let result;
+    // Reset now owns the retained request: either deny/Reset failure consumes
+    // it below, or a successful Reset clears the same completed draft here.
     try {
       result = startOverFn({ generation: generation.current, story: storyOn });
       if (result && typeof result.then === "function") result = await result;
     } catch { result = false; }
-    if (result === false) return; // a failed lab reset preserves every view and its draft together
+    soBusy.current = false;
+    if (result === false) {
+      fillPicker.current?.fail?.();
+      lockReset(false);
+      finishReset?.(true);
+      return; // a failed lab reset preserves every view and its draft together
+    }
     clearChat(labId); // criterion 29.9: the stored chat goes with the conversation
-    fillPicker.current?.clear(); // clear the composer's state, not only its controlled DOM value
+    if (!pl?.view) window.dispatchEvent(new CustomEvent("lab:top-menu-reset-succeeded"));
+    const retained = fillPicker.current?.reset() === true;
+    if (retained) {
+      // The host has already supplied its latest controlled value. A preset picked
+      // during Reset arrives after resetPreset was captured, so read the live request.
+      const request = currentPreset.current;
+      // A consumed request may already have left the controlled Context. Only a
+      // still-supplied text request may be refilled; never type an undefined value.
+      if (typeof request?.text === "string") {
+        if (consumedPresetId.current === null) consumedPresetId.current = request.id;
+        fillInput(request.text, false);
+        request.done?.();
+      }
+    }
+    if (!retained) resetPreset.current?.cancel?.();
+    // Text entered during a pending reset is a newer revision: leave it in the composer.
+    // A preset chosen during Reset is newer work too; it is refilled after release.
+    if (promptRevision.current === resetRevision && !retained) fillPicker.current?.clear();
+    // A lab's successful controlled Reset commonly clears the draft synchronously.
+    // Restore only a visitor's newer edit at that boundary, never the stale preset.
+    if (promptRevision.current > resetRevision) fillPicker.current?.fill?.(restorePromptRef.current ?? composer?.value ?? "", true);
+    resetRevisionRef.current = promptRevision.current;
+    restorePromptRef.current = null;
+    lockReset(false);
+    finishReset?.();
     setSoSaid((said) => (said === "Started over" ? "Started over." : "Started over"));
     inputRef.current?.focus({ preventScroll: true });
   };
 
   const start = !turns.length;
   const used = historyOf(composer, turns);
-  const promptsBusy = (composer && composer.kind !== "run" ? busyOf(composer, turns) || Boolean(beat) : Boolean(beat)) || Boolean(modalWhy) || Boolean(evidenceHold);
+  const promptsBusy = resetPending || (composer && composer.kind !== "run" ? busyOf(composer, turns) || Boolean(beat) : Boolean(beat)) || Boolean(modalWhy) || Boolean(evidenceHold);
   const place = pl?.place || "dock";
   const rect = floating ? pl.rect : null;
   const tool = (testId, label, icon, onClick) => (
@@ -788,7 +1008,7 @@ export default function AgentColumn({ agent, status = "ready", now: nowProp, bea
         {panel && <div className="agentcol__panel" data-testid="agent-panel-slot">{panel}</div>}
         {foot ? <div className="agentcol__foot">{foot}</div> : chips && chips.items.length > 0 && <Chips chips={chips} used={used} busy={promptsBusy} focusInput={composer && composer.kind !== "run" ? focusInput : null} />}
         {picker && <Picker picker={picker} used={used} busy={promptsBusy} focusInput={composer && composer.kind !== "run" ? focusInput : null} fillInput={fillInput} />}
-        {composer && <div className="agentcol__compose"><Composer composer={{ ...composer, pickerRef: fillPicker }} turns={turns} inputRef={inputRef} beatOpen={Boolean(beat)} blockedReason={modalWhy} evidenceHold={evidenceHold?.reason} preset={pendingPreset} /></div>}
+        {composer && <div className="agentcol__compose"><Composer composer={{ ...composer, pickerRef: fillPicker }} turns={turns} inputRef={inputRef} promptRevision={promptRevision} resetRevisionRef={resetRevisionRef} restorePromptRef={restorePromptRef} resetPending={effectiveResetPending} resetPendingRef={resetPendingRef} consumedPresetId={consumedPresetId} beatOpen={Boolean(beat)} liveHold={holdLive} blockedReason={modalWhy} evidenceHold={evidenceHold?.reason} preset={pendingPreset} onCancelPreset={onCancelPreset} /></div>}
       </div>
     </section>
   );

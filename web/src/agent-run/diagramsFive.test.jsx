@@ -177,7 +177,8 @@ describe("Topology", () => {
     expect(rf.last.edges[0]).toMatchObject({ sourceHandle: "s-l", targetHandle: "t-r", data: { sag: 77 } });
     act(() => { rf.last.onNodesChange([{ type: "position", id: "app", dragging: true, position: { x: 8, y: 10 } }]); });
     fireEvent.click(rendered.getByRole("button", { name: "Reset positions" }));
-    expect(pos().app).toEqual({ x: 0, y: 0 });
+    // Reset restores the supplied actor's declared coordinate after dragging and the phone reflow.
+    expect(pos().app).toEqual({ x: 0, y: 220 });
     expect(rf.last.edges.map((edge) => edge.id)).toEqual(["request"]);
     cleanup();
     const idless = { ...graph, edges: [

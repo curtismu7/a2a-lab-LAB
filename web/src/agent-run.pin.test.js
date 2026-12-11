@@ -5,6 +5,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { createHash } from "node:crypto";
+import { checkPin } from "../../scripts/agent-run-checkPin.mjs";
 import { hasCanonicalSource, verifyLayout } from "../../scripts/check-console-suppliers.mjs";
 
 const dir = path.join(path.dirname(fileURLToPath(import.meta.url)), "agent-run");
@@ -25,6 +26,11 @@ describe("vendored shared Console and agent-run kit", () => {
       expect(path.isAbsolute(file) || file.split("/").includes(".."), file).toBe(false);
       expect(sha(path.join(dir, file)), file).toBe(hash);
     }
+  });
+
+  it("checks both the web helper and the byte-identical scripts entry point", () => {
+    expect(fs.readFileSync(path.join(root, "scripts/agent-run-checkPin.mjs"))).toEqual(fs.readFileSync(path.join(dir, "checkPin.mjs")));
+    expect(checkPin(root)).toEqual([]);
   });
 
   // Standalone CI cannot see a sibling meta-repository; every recursive file is pinned above.
