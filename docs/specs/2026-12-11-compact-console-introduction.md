@@ -20,12 +20,12 @@ Adopt the owner's Option C Console introduction: a concise promise with **More a
 ## Verification record
 - 2026-12-11 focused Option C gate (local documented Air-overload fallback): **233 passes + 1 intentional skip** across `ConsoleViews.test.jsx` and `console.app.test.jsx`; production **737-module** build passed.
 - 2026-12-11 isolated production preview, Chromium at **1600×1000 and 390×844**: independent mouse/Enter/Space operation, all four full explanations, complete API details, full idle greeting, typed-draft preservation, composer availability and work-first phone ordering passed. Each viewport's ordinary Mock handoff returned PERMITTED with Activity evidence. Zero document overflow, page errors or external requests; closed/open/run screenshots inspected.
-- Complete final A2A gate: **126 server tests; 1,427 web tests + 2 intentional skips; 23 deployment tests; 7 pin-checker/observability tests; 737-module build; both agent-run helper destinations and the run-observability pin; diff whitespace check** passed. The retained-height integration failed first at **160px rather than the required retained 240px**, and passed after the canonical Reset opt-out was used without weakening that existing A2A regression. Canonical's matching **1,390 mock tests and 590-module build** also passed. Local documented Air-overload fallback; exact-head CI remains the independent hosted gate.
+- Complete final A2A gate: **126 server tests; 1,427 web tests + 2 intentional skips; 23 deployment tests; 7 pin-checker/observability tests; 737-module build; both agent-run helper destinations and the run-observability pin; diff whitespace check** passed. The retained-height integration failed first at **160px rather than the required retained 240px**, and passed after the canonical Reset opt-out was used without weakening that existing A2A regression. Canonical's matching **1,390 mock tests and 590-module build** also passed. The reviewed noncompact `intro.apis: []` regression was fixed with a failing-first assertion followed by the scoped compact-only empty-guide behavior. Local documented Air-overload fallback; exact-head CI remains the independent hosted gate.
 
 ## Unhappy paths
 - Long titles, summaries and step text wrap rather than widening the viewport.
 - Repeated disclosure toggles never start, reset or erase a run or conversation.
-- Empty API detail arrays remain a valid collapse/expand state; no invented API is displayed.
+- An explicit empty API detail array is a valid collapse/expand state only for the compact opt-in; noncompact empty guides retain the neutral generic fallback.
 - Keyboard focus remains visible. The **How it works** button exposes native Enter/Space activation and its `aria-expanded`/`aria-controls` relationship; the API guide exposes native `details.open` semantics.
 
 ## Out of scope

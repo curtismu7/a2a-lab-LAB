@@ -135,7 +135,7 @@ const discloseWithSpace = (event) => {
 function ConsoleIntro({ intro }) {
   const { title: headingTitle = "Agent Console", summary = "Ask the agent a question, then inspect the recorded requests, responses and tokens." } = intro || {};
   const steps = Array.from({ length: 4 }, (_, i) => intro?.steps?.[i] || DEFAULT_STEPS[i]);
-  const apis = Array.isArray(intro?.apis) ? intro.apis : [{ term: "The run’s API calls", description: "Choose a preset or send a message. The Activity panel shows the actual request and response for each recorded step; no example host is invented for this lab." }];
+  const apis = (intro?.compact ? Array.isArray(intro.apis) : intro?.apis?.length) ? intro.apis : [{ term: "The run’s API calls", description: "Choose a preset or send a message. The Activity panel shows the actual request and response for each recorded step; no example host is invented for this lab." }];
   const journey = <ol className="console-journey" aria-label="How the agent works">{steps.map(({ label, text }, i) => <li key={`${label}:${i}`}><strong>{label}</strong><span>{text}</span></li>)}</ol>;
   const apiGuide = <IntroDisclosure label="Understand the APIs" className="console-api-guide" onSummaryKeyDown={intro?.compact ? discloseWithSpace : undefined}><dl>{apis.map(({ term, description, example }) => <div key={term}><dt>{term}</dt><dd>{description}{example && <span className="console-api-guide__call"><span className="console-api-guide__label">Example API call</span><code className="console-api-guide__example">{example}</code></span>}</dd></div>)}</dl></IntroDisclosure>;
   const [howOpen, setHowOpen] = useState(false);

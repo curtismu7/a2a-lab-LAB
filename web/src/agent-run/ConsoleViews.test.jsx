@@ -850,12 +850,17 @@ describe("Console route placement", () => {
     expect(apis.closest("details").open).toBe(false);
   });
 
-  test("compact teaching defaults only an omitted API guide, never an explicit empty one", () => {
+  test("only compact teaching accepts an explicit empty API guide; legacy empty arrays keep their fallback", () => {
     fixture({ intro: { compact: true, apis: [] } });
     const emptyGuide = screen.getByText("Understand the APIs").closest("details");
     emptyGuide.open = true;
     expect(emptyGuide.querySelector("dl").children).toHaveLength(0);
     expect(emptyGuide).not.toHaveTextContent("The run’s API calls");
+    cleanup();
+    fixture({ intro: { apis: [] } });
+    const legacyGuide = screen.getByText("Understand the APIs").closest("details");
+    legacyGuide.open = true;
+    expect(legacyGuide).toHaveTextContent("The run’s API calls");
     cleanup();
     fixture();
     const defaultGuide = screen.getByText("Understand the APIs").closest("details");
