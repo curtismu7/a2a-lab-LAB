@@ -51,12 +51,12 @@ const TOPOLOGY_ACTOR = { specialist: "agent", a2a: "agent", tool: "api" };
 const topologyActor = (id) => TOPOLOGY_ACTOR[id] || id;
 const topologyHop = (hop) => ({ ...hop, from: topologyActor(hop.from), to: topologyActor(hop.to) });
 const PHONE_LABEL = { idp: "Identity #1", idp2: "Identity #2", registry: "Registry" };
-// Three compact rows use the whole phone/tablet canvas. The shared fit keeps 12px actor
-// names at its readable 10px floor; five rows could never fit without escaping it.
+// Only compact canvases use these narrower cards. A supplied desktop graph keeps
+// its original coordinates: this 100.5px pitch would overlap full-size 150px cards.
 export const PHONE_TOPOLOGY = {
   user: { x: 0, y: 0 }, portal: { x: 100.5, y: 0 }, generalist: { x: 201, y: 0 },
-  idp: { x: 0, y: 70 }, gateway: { x: 100.5, y: 70 }, registry: { x: 201, y: 70 },
-  agent: { x: 0, y: 140 }, idp2: { x: 100.5, y: 140 }, api: { x: 201, y: 140 },
+  idp: { x: 0, y: 100 }, gateway: { x: 100.5, y: 100 }, registry: { x: 201, y: 100 },
+  agent: { x: 0, y: 200 }, idp2: { x: 100.5, y: 200 }, api: { x: 201, y: 200 },
 };
 export function graphForConsoleTopology(graph, compact = false, reference = null, tablet = false) {
   if (!graph) return null;
@@ -94,6 +94,9 @@ export default function ConsoleHost({ controller, story, mode, shellBar, onViewC
   const viewCallback = useRef(onViewChange);
   useEffect(() => { viewCallback.current = onViewChange; }, [onViewChange]);
   const compact = useMediaQuery("(max-width: 1100px)");
+  // TopologyView's own 900px compact breakpoint is an internal fallback; do not
+  // compress a supplied desktop graph between 901px and the host's tablet limit.
+  const compactGraph = useMediaQuery("(max-width: 900px)");
   const tablet = useMediaQuery("(min-width: 601px) and (max-width: 1100px)");
   const [consoleView, setConsoleView] = useState(() => startConsoleViewOf("/a2a-lab/", "console"));
   const publishView = useCallback((view, extra) => { setConsoleView(view); viewCallback.current?.(view, switchConsoleView({ extra })); }, []);
@@ -104,7 +107,7 @@ export default function ConsoleHost({ controller, story, mode, shellBar, onViewC
   const active = useRef(null);
   const serial = useRef(0);
   const hops = useMemo(() => adaptHops(run?.hops || [], run || {}, mode, tokens), [run, mode, tokens]);
-  const consoleGraph = useMemo(() => topologyGraph(diagramForConsole(graph, hops), compact, graph, tablet), [graph, hops, compact, tablet]);
+  const consoleGraph = useMemo(() => topologyGraph(diagramForConsole(graph, hops), compactGraph, graph, tablet), [graph, hops, compactGraph, tablet]);
   const [runKey, setRunKey] = useState(`${mode}:empty`);
   const publishedRun = useRef(null);
   const publication = useRef(0);
