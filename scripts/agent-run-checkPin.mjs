@@ -7,6 +7,7 @@ import { fileURLToPath } from 'node:url';
 
 export const PIN_FILE = 'web/src/agent-run/agent-run.sha256';
 export const WEB_DIR = 'web/src/agent-run';
+export const SCRIPT_HELPER = 'scripts/agent-run-checkPin.mjs';
 const sha = (file) => createHash('sha256').update(fs.readFileSync(file)).digest('hex');
 const canonical = (rel) => typeof rel === 'string' && rel !== '' && !rel.startsWith('/') && !rel.includes('\\') && rel.split('/').every((p) => p !== '' && p !== '.' && p !== '..');
 
@@ -21,20 +22,27 @@ function files(dir, prefix = '') {
   }).sort();
 }
 
-export function checkPin(labRoot, { pinFile = PIN_FILE } = {}) {
+export function checkPin(labRoot, { pinFile = PIN_FILE, requireScriptHelper = pinFile === PIN_FILE } = {}) {
   const problems = [];
   let root;
   try { root = fs.realpathSync(path.resolve(String(labRoot))); } catch { return [`${String(labRoot)}: the lab folder does not exist`]; }
   const dir = path.dirname(pinFile);
   const tree = dir === '.' ? WEB_DIR : dir;
+  const treePath = path.join(root, tree);
+  let treeStat;
+  try { treeStat = fs.lstatSync(treePath); } catch { return [`${tree}: the vendored tree does not exist`]; }
+  if (treeStat.isSymbolicLink() || !treeStat.isDirectory()) return [`${tree}: must be a regular directory, not a symlink, file or device`];
   let treeRoot;
-  try { treeRoot = fs.realpathSync(path.join(root, tree)); } catch { return [`${tree}: the vendored tree does not exist`]; }
+  try { treeRoot = fs.realpathSync(treePath); } catch { return [`${tree}: the vendored tree cannot be resolved`]; }
   if (treeRoot !== root && !treeRoot.startsWith(`${root}${path.sep}`)) return [`${tree}: resolves outside the lab`];
   const pinPath = path.join(root, pinFile);
   let st; try { st = fs.lstatSync(pinPath); } catch { return [`${pinFile}: the pin file is missing`]; }
   if (!st.isFile() || st.isSymbolicLink()) return [`${pinFile}: the pin file is not a regular file`];
+  let text;
+  try { text = fs.readFileSync(pinPath, 'utf8'); } catch { problems.push(`${pinFile}: the pin file cannot be read`); }
+  if (text == null) return problems;
   const pinned = new Map();
-  for (const line of fs.readFileSync(pinPath, 'utf8').split('\n')) {
+  for (const line of text.split('\n')) {
     if (!line.trim() || line.startsWith('#')) continue;
     const [hash, rel, ...rest] = line.trim().split(/\s+/);
     if (!/^[0-9a-f]{64}$/.test(hash || '') || rest.length || !canonical(rel) || rel === 'agent-run.sha256') { problems.push(`${pinFile}: cannot read the line "${line.slice(0, 80)}"`); continue; }
@@ -44,21 +52,25 @@ export function checkPin(labRoot, { pinFile = PIN_FILE } = {}) {
   if (!pinned.size) problems.push(`${pinFile}: no vendored files are pinned`);
   for (const [rel, hash] of pinned) {
     // The web tree includes this helper so the canonical --write command travels with the
-    // package. A lab runs that same file as scripts/agent-run-checkPin.mjs: one canonical
-    // byte stream, two explicitly declared destinations, never two implementations.
-    const destinations = rel === 'checkPin.mjs' ? [path.join(dir, rel), 'scripts/agent-run-checkPin.mjs'] : [path.join(dir, rel)];
+    // package. A lab that uses the scripts entry point explicitly opts in to both copies.
+    const destinations = rel === 'checkPin.mjs' && requireScriptHelper ? [path.join(dir, rel), SCRIPT_HELPER] : [path.join(dir, rel)];
     for (const target of destinations) {
       const file = path.join(root, target);
       let stat; try { stat = fs.lstatSync(file); } catch { problems.push(`${target}: missing from the lab`); continue; }
       if (stat.isSymbolicLink() || !stat.isFile()) { problems.push(`${target}: must be a regular file, not a symlink, directory or device`); continue; }
-      if (!fs.realpathSync(file).startsWith(`${root}${path.sep}`)) { problems.push(`${target}: resolves outside the lab`); continue; }
-      if (sha(file) !== hash) problems.push(`${target}: modified (re-vendor it byte-for-byte from shared/agent-run/checkPin.mjs)`);
+      let real;
+      try { real = fs.realpathSync(file); } catch { problems.push(`${target}: cannot be resolved`); continue; }
+      if (!real.startsWith(`${root}${path.sep}`)) { problems.push(`${target}: resolves outside the lab`); continue; }
+      let hashText;
+      try { hashText = sha(file); } catch { problems.push(`${target}: cannot be read`); continue; }
+      if (hashText !== hash) problems.push(`${target}: modified (re-vendor it byte-for-byte from shared/agent-run/checkPin.mjs)`);
     }
   }
   const known = new Set([...pinned.keys(), 'agent-run.sha256', 'README.md']);
-  const checkDir = path.join(root, WEB_DIR);
-  const actual = fs.existsSync(checkDir) ? files(checkDir) : [];
-  for (const rel of actual) if (!known.has(rel)) problems.push(`${WEB_DIR}/${rel}: is not in the pin file (nothing else may live beside the vendored files)`);
+  let actual;
+  try { actual = fs.lstatSync(treePath).isDirectory() ? files(treePath) : []; }
+  catch { problems.push(`${tree}: the vendored tree cannot be enumerated`); actual = []; }
+  for (const rel of actual) if (!known.has(rel)) problems.push(`${tree}/${rel}: is not in the pin file (nothing else may live beside the vendored files)`);
   return problems;
 }
 
@@ -68,6 +80,11 @@ if (process.argv[1] && real(process.argv[1]) === real(fileURLToPath(import.meta.
     const here = path.dirname(fileURLToPath(import.meta.url));
     fs.writeFileSync(path.join(here, 'agent-run.sha256'), pinText(here));
     console.log('agent-run.sha256 written');
+  } else if (process.argv[2] === '--canonical') {
+    const here = path.dirname(fileURLToPath(import.meta.url));
+    const problems = checkPin(path.dirname(here), { pinFile: 'agent-run/agent-run.sha256', requireScriptHelper: false });
+    if (problems.length) { console.error(problems.join('\n')); process.exit(1); }
+    console.log('canonical agent-run pin ok');
   } else if (!process.argv[2]) { console.error('usage: node agent-run-checkPin.mjs <labRoot>'); process.exit(2); }
   else { const problems = checkPin(process.argv[2]); if (problems.length) { console.error(problems.join('\n')); process.exit(1); } console.log('agent-run pin ok'); }
 }

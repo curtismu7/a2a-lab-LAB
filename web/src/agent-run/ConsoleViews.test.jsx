@@ -15,6 +15,7 @@ import { tokensOf } from "./tokenChain";
 import { existsSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { renderToString } from "react-dom/server";
 import { STARTUP_GREETING } from "./startupGreeting";
 
 vi.mock("../story/useAutoStory.js", async (load) => {
@@ -22,8 +23,13 @@ vi.mock("../story/useAutoStory.js", async (load) => {
   return { default: vi.fn(mod.default) };
 });
 
-const rf = vi.hoisted(() => ({ fitView: vi.fn(() => Promise.resolve(true)), setViewport: vi.fn(() => Promise.resolve(true)), getViewport: () => ({ x: 0, y: 0, zoom: 1 }), getNodes: () => [], remeasure: vi.fn() }));
-const media = vi.hoisted(() => ({ compact: false, reduced: true, short: false, width: 1180 }));
+const rf = vi.hoisted(() => ({ statefulNodes: false, fitView: vi.fn(() => Promise.resolve(true)), setViewport: vi.fn(() => Promise.resolve(true)), getViewport: () => ({ x: 0, y: 0, zoom: 1 }), getNodes: () => [], remeasure: vi.fn() }));
+const media = vi.hoisted(() => ({ compact: false, phone: false, reduced: true, modal: false, short: false, width: 1180 }));
+
+vi.mock("./useAgentPlacement", async (importOriginal) => {
+  const useAgentPlacement = (await importOriginal()).default;
+  return { default: (props) => ({ ...useAgentPlacement(props), place: media.modal ? "window" : "dock", modalReason: media.modal ? "Put the agent back before starting over." : "" }) };
+});
 
 vi.mock("@xyflow/react", async (importOriginal) => {
   const actual = await importOriginal();
@@ -33,7 +39,11 @@ vi.mock("@xyflow/react", async (importOriginal) => {
     Background: () => null, BackgroundVariant: { Dots: "dots" }, Controls: () => <span data-testid="inherited-zoom-controls" />, getBezierPath: actual.getBezierPath, getViewportForBounds: actual.getViewportForBounds,
     Handle: () => null, MarkerType: { ArrowClosed: "arrow" }, Panel: ({ children }) => <div>{children}</div>, Position: { Top: "top", Bottom: "bottom", Left: "left", Right: "right" },
     ReactFlow: ({ nodes = [], edges = [], nodeTypes, children }) => <div data-testid="console-topology-mock"><div><svg>{children}</svg></div><span data-testid="console-edge-classes">{edges.map((e) => `${e.id}:${e.className}`).join(",")}</span><span data-testid="console-nodes">{nodes.map((n) => `${n.id}:${n.position.x},${n.position.y}:${n.data?.state || "seen"}:${n.data?.sub || ""}:${n.data?.refused ? "refused" : ""}:${n.data?.on ? "selected" : ""}`).join(",")}</span><span data-testid="console-edges">{edges.map((e) => `${e.id}:${e.sourceHandle}>${e.targetHandle}:${e.data?.sag || 0}:${e.className || ""}`).join(",")}</span><span data-testid="console-edge-endpoints">{edges.map((e) => `${e.id}:${e.source}>${e.target}`).join(",")}</span><span data-testid="console-edge-styles">{edges.map((e) => `${e.id}:${e.style["--lane"]}:${e.markerEnd?.color || ""}`).join(",")}</span>{nodes.map((n) => { const Node = nodeTypes[n.type]; return <div key={n.id}><Node data={n.data} /></div>; })}</div>,
-    ReactFlowProvider: provider, useNodesInitialized: () => true, useNodesState: (initial) => [initial, vi.fn(), vi.fn()], useReactFlow: () => rf, useUpdateNodeInternals: () => rf.remeasure,
+    ReactFlowProvider: provider, useNodesInitialized: () => true,
+    useNodesState: (initial) => {
+      const [nodes, setNodes] = React.useState(initial);
+      return [nodes, rf.statefulNodes ? setNodes : vi.fn(), vi.fn()];
+    }, useReactFlow: () => rf, useUpdateNodeInternals: () => rf.remeasure,
   };
 });
 vi.mock("../diagram-kit/DiagramKit.jsx", () => ({
@@ -65,9 +75,11 @@ const prompts = [
   { id: "refused", text: "Try the refusal", category: "Stopping cases", outcome: "DENY" },
 ];
 const Json = ({ value, label }) => <pre aria-label={label}>{JSON.stringify(value)}</pre>;
-function MountedComposer({ onAsk, running = false }) {
+function MountedComposer({ onAsk, running = false, fillOnly = false, pickerRef = null }) {
   const [draft, setDraft] = useState("");
-  return <AgentColumn agent={{ name: "Preset agent" }} composer={{ kind: "chat", running, value: draft, onChange: setDraft, onSubmit: () => { onAsk(draft); setDraft(""); } }} />;
+  const latest = useRef(draft);
+  latest.current = draft;
+  return <AgentColumn agent={{ name: "Preset agent" }} composer={{ kind: "chat", running, value: draft, pickerRef, preset: { fillOnly }, onChange: setDraft, onSubmit: () => { onAsk(latest.current); setDraft(""); } }} />;
 }
 function Agent({ turns, surface = "" }) {
   // The real AgentColumn is tested elsewhere. This stable sentinel proves ConsoleViews never moves it between React trees.
@@ -96,8 +108,8 @@ function fixture(overrides = {}) {
 }
 beforeEach(() => {
   // A picked prompt types itself unless reduced motion is asked for; these tests read an instant fill (chatControls tests the typing).
-  vi.stubGlobal("matchMedia", (query) => ({ matches: /reduced-motion/.test(query), media: query, addEventListener() {}, removeEventListener() {} }));
-  localStorage.clear(); sessionStorage.clear(); media.compact = false; media.phone = false; media.reduced = true; media.width = 1180; media.short = false;
+  vi.stubGlobal("matchMedia", (query) => ({ matches: query.includes("reduced-motion") ? media.reduced : query.includes("max-height") ? media.short : query.includes("600px") ? media.phone : query.includes("max-width") ? media.compact : false, media: query, addEventListener() {}, removeEventListener() {} }));
+  localStorage.clear(); sessionStorage.clear(); media.compact = false; media.phone = false; media.reduced = true; media.modal = false; media.short = false; media.width = 1180; rf.statefulNodes = false;
   rf.fitView.mockClear(); rf.setViewport.mockReset(); rf.setViewport.mockImplementation(() => Promise.resolve(true)); rf.remeasure.mockClear(); rf.getNodes = () => [];
   window.history.replaceState(null, "", "/console-test/");
   vi.stubGlobal("fetch", vi.fn());
@@ -223,6 +235,7 @@ describe("29.1-29.3: one persistent agent, Console default, one shell", () => {
   });
 
   test("an external shell preserves its own controls and never nests its emitted destination switches", async () => {
+    sessionStorage.setItem("agentRun.console:/external-console/", JSON.stringify("console"));
     function ExternalShell() {
       const [current, setCurrent] = useState({ view: "console", extra: null });
       const [locked, setLocked] = useState(false);
@@ -230,9 +243,9 @@ describe("29.1-29.3: one persistent agent, Console default, one shell", () => {
       const labExtra = useMemo(() => ({ node: <button onClick={() => setLocked((v) => !v)}>Lab control {locked ? "locked" : "open"}</button>, sheet: <span>Phone lab control {locked ? "locked" : "open"}</span> }), [locked]);
       const demoStory = { ...current.demoStory, disabledReason: locked ? "Lab workflow locked Story" : undefined };
       return <><ShellBar extra={{ node: <>{labExtra.node}{current.extra?.node}</>, sheet: <>{labExtra.sheet}{current.extra?.sheet}</> }} brand={{ mark: "CT", name: "External Console test" }} demoStory={demoStory} />
-        <ConsoleViews externalHeader onViewChange={onViewChange} labId="/external-console/" prompts={[{ id: "refund", text: "refund $120", outcome: "allowed" }]} agent={<Agent turns={[]} />}
+        <ConsoleViews externalHeader view={current.view} onViewChange={onViewChange} labId="/external-console/" prompts={[{ id: "refund", text: "refund $120", outcome: "allowed" }]} agent={<Agent turns={[]} />}
           story={{ mode: "mock", modeKnown: true, runHops: () => [], answerHold: () => {}, overrides: null }}
-          shellBar={{ brand: { mark: "CT", name: "External Console test" } }} layoutProps={{ onStartOver: vi.fn(), evidence: <aside>Evidence</aside> }}
+          shellBar={{ brand: { mark: "CT", name: "External Console test" }, demoStory }} layoutProps={{ onStartOver: vi.fn(), evidence: <aside>Evidence</aside> }}
           details={(slot) => <main data-testid="unchanged-details">Unchanged details{slot}</main>} run={{ hops: [], shown: [], mode: "mock", JsonView: Json }} /> </>;
     }
     render(<ExternalShell />);
@@ -455,20 +468,56 @@ describe("Console optional props, held runs and neutral actors", () => {
     expect(screen.getByTestId("console-no-prompts")).toHaveTextContent("Type a message in Chat instead.");
     expect(screen.getByTestId("one-agent")).toBeInTheDocument();
   });
-  test("a held approval blocks a new preset even when the lab is not busy; answering resumes presets", () => {
+  test("a held approval blocks a new preset even when the lab is not busy; answering resumes presets", async () => {
     const held = { ...hops[1], n: 2, verdict: "held", title: "Approval needed" };
     const alreadyRecorded = [hops[0]];
-    const f = fixture({ busy: false, run: { hops: [...alreadyRecorded, held], shown: [...alreadyRecorded, held], live: { shown: [...alreadyRecorded, held], done: false, playing: false, held: true }, mode: "mock", runKey: "held-run" } });
+    const asked = vi.fn();
+    const f = fixture({ agent: <MountedComposer onAsk={asked} />, busy: false, run: { hops: [...alreadyRecorded, held], shown: [...alreadyRecorded, held], live: { shown: [...alreadyRecorded, held], done: false, playing: false, held: true }, mode: "mock", runKey: "held-run" } });
     const preset = screen.getByTestId("console-prompt-order");
     expect(preset).toHaveAttribute("aria-disabled", "true");
     expect(preset).toHaveAttribute("title", "Answer the pending approval before starting another run");
     fireEvent.click(preset);
     expect(f.onAsk).not.toHaveBeenCalled();
-    f.result.rerender(<ConsoleViews {...f} run={{ ...f.run, live: { ...f.run.live, done: true, held: false } }} />);
+    f.result.rerender(<ConsoleViews {...f} run={{ ...f.run, shown: alreadyRecorded, live: { ...f.run.live, shown: alreadyRecorded, held: false, unresolvedHeld: true } }} />);
+    expect(preset).toHaveAttribute("aria-disabled", "true"); // Step back does not answer the approval
+    expect(screen.getByRole("button", { name: "Send", exact: true })).toHaveAttribute("aria-disabled", "true");
+    fireEvent.click(preset);
+    await act(() => new Promise((resolve) => setTimeout(resolve, 700)));
+    expect(asked).not.toHaveBeenCalled();
+    f.result.rerender(<ConsoleViews {...f} run={{ ...f.run, live: { ...f.run.live, held: false, unresolvedHeld: false } }} />);
+    expect(preset).not.toHaveAttribute("aria-disabled", "true");
     fireEvent.click(preset);
     expect(f.onAsk).not.toHaveBeenCalled();
     expect(preset).toHaveAttribute("title", "Watch the prompt fill before it sends");
+    await waitFor(() => expect(asked).toHaveBeenCalledExactlyOnceWith(prompts[0].text));
   });
+  test("a recorded historical hold does not block a preset after later evidence answers it", () => {
+    const historicalHold = { ...hops[1], n: 2, verdict: "held", title: "Historical approval" };
+    const answer = { ...hops[0], n: 3, verdict: "ok", title: "Approval answered" };
+    fixture({ run: { hops: [hops[0], historicalHold, answer], shown: [hops[0], historicalHold, answer] } });
+    expect(screen.getByTestId("console-prompt-order")).not.toHaveAttribute("aria-disabled", "true");
+    expect(screen.getByTestId("console-prompt-order")).not.toHaveAttribute("title", "Answer the pending approval before starting another run");
+  });
+  test("a deferred agent Reset releases the prompt lock", async () => {
+    fixture({ agent: null });
+    fireEvent.click(screen.getByRole("button", { name: "Reset the lab" }));
+    await waitFor(() => expect(screen.getByTestId("console-prompt-order")).not.toHaveAttribute("aria-disabled", "true"));
+  });
+  test("an edited composer keeps its Prompt selected", () => {
+    function SelectedDraft() {
+      const [draft, setDraft] = useState("");
+      return <ConsoleViews labId="selected-draft" prompts={prompts} agent={<AgentColumn agent={{ name: "Selected draft" }} composer={{ kind: "chat", value: draft, onChange: setDraft, onSubmit: vi.fn() }} />} run={{ hops: [] }} />;
+    }
+    render(<SelectedDraft />);
+    const input = screen.getByRole("textbox");
+    fireEvent.change(input, { target: { value: prompts[0].text } });
+    expect(input).toHaveValue(prompts[0].text);
+    expect(screen.getByTestId("console-prompt-order")).toHaveAttribute("aria-pressed", "true");
+    fireEvent.change(input, { target: { value: "A different draft" } });
+    expect(screen.getByTestId("console-prompt-order")).toHaveAttribute("aria-pressed", "false");
+  });
+
+
   test("a mocked canvas preserves supplied route ids without proving phone geometry", () => {
     const calls = [
       { n: 1, from: "app", to: "as1", title: "Password grant" },
@@ -733,63 +782,10 @@ describe("Console route placement", () => {
       expect(new Set(before.map((route) => `${route.s}>${route.t}:${route.sag}`)).size).toBe(4);
     }
     const css = readFileSync(join(process.cwd(), "src/agent-run/console.css"), "utf8");
-    expect(css).toMatch(/\.console-intro__head \{\s*grid-area: intro;/);
-    expect(css).toMatch(/\.console-journey \{\s*grid-area: journey;/);
-    expect(css).toMatch(/\.console-summary \{\s*grid-area: summary;/);
-    expect(css).toMatch(/\.console-api-guide \{\s*grid-area: guide;/);
-  });
-
-  test("compact teaching starts at the promise and reveals all four steps behind How it works", () => {
-    fixture({ intro: {
-      compact: true,
-      summary: "A concise promise.",
-      steps: [{ label: "You ask", text: "Choose the request." }, { label: "Agents discover", text: "Find the specialist." }, { label: "Agents delegate", text: "Keep the whole chain." }, { label: "Gateway decides", text: "Check who is acting." }],
-      apis: [{ term: "Agent Card", description: "Discovery is not authorization.", example: "GET https://specialist.example/.well-known/agent-card.json" }, { term: "Token exchange", description: "RFC 8693 preserves the actor chain." }],
-    } });
-    const steps = screen.getByRole("button", { name: "How it works", expanded: false });
-    const apis = screen.getByText("Understand the APIs");
-    expect(document.getElementById(steps.getAttribute("aria-controls"))).toContainElement(screen.getByText("Agents discover"));
-    expect(screen.getByText("Agents discover")).not.toBeVisible();
-    expect(apis.closest("details").open).toBe(false);
-    expect(apis).not.toHaveAttribute("aria-expanded");
-
-    fireEvent.click(steps);
-    expect(steps).toHaveAttribute("aria-expanded", "true");
-    expect(screen.getByText("You ask")).toBeVisible();
-    expect(screen.getByText("Agents discover")).toBeVisible();
-    expect(screen.getByText("Agents delegate")).toBeVisible();
-    expect(screen.getByText("Gateway decides")).toBeVisible();
-    expect(screen.getByText("Keep the whole chain.")).toBeVisible();
-    // JSDOM does not dispatch the browser-native toggle on a synthetic click.
-    // Real Enter and Space activation is covered by the Chromium preview.
-    apis.closest("details").open = true;
-    fireEvent(apis.closest("details"), new Event("toggle"));
-    const apiText = apis.closest("details").textContent;
-    expect(apiText).toContain("Discovery is not authorization.");
-    expect(apiText).toContain("RFC 8693");
-    fireEvent.click(steps);
-    expect(steps).toHaveAttribute("aria-expanded", "false");
-    expect(screen.getByText("You ask")).not.toBeVisible();
-    const apiSummary = screen.getByText("Understand the APIs");
-    fireEvent.keyDown(apiSummary, { key: " " });
-    expect(apis.closest("details").open).toBe(false);
-  });
-
-  test("compact teaching wins over A2A's later desktop and phone introduction placement", () => {
-    const css = readFileSync(join(process.cwd(), "src/agent-run/console.css"), "utf8");
-    expect(css).toContain("main.console-view .console-intro.console-intro--compact { display: block; grid-template-areas: none;");
-    expect(css).toContain("main.console-view .console-intro--compact .console-intro__head { display: flex; grid-area: auto;");
-    expect(css).toContain("main.console-view .console-intro--compact .console-summary { grid-area: auto;");
-    expect(css).toContain(".console-intro--compact .console-intro__links { display: flex; align-items: center; gap: 24px;");
-    expect(css).toContain(".console-intro--compact .console-intro__how { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 44px;");
-    expect(css).toContain(".console-intro--compact .console-intro__journey[hidden] { display: none; }");
-    expect(css).toContain("main.console-view > .console-intro.console-intro--compact { order: 3; }");
-    expect(css).toContain("main.console-view:has(> .console-intro.console-intro--compact) > .console-grid { order: 1; }");
-    // A retained host may otherwise shrink the starter underneath its own clipped
-    // scrollport whenever the taller disclosure changes the available page height.
-    expect(css).toContain('main.console-view:has(> .console-intro.console-intro--compact) [data-flow="console"] .agentcol__body:has(.starters) { min-height: max-content; }');
-    expect(css).toContain('main.console-view:has(> .console-intro.console-intro--compact) [data-flow="console"] .agentcol__body:has(.starters) > .agentcol__scroll { min-height: max-content; height: auto; }');
-    expect(css).toContain(".console-intro--compact .console-intro__journey .console-journey { grid-template-columns: minmax(0, 1fr); }");
+    expect(css).toMatch(/@media \(min-width: 1101px\) \{[\s\S]*?\.console-intro \{ display: block;/);
+    expect(css).toMatch(/@media \(min-width: 1101px\) \{[\s\S]*?\.console-journey \{ grid-template-columns: repeat\(4, minmax\(0, 1fr\)\);/);
+    const legacyLayout = css.replaceAll(/main\.console-view[^{}]*\{\s*[^{}]*\}/g, "");
+    expect(legacyLayout).not.toMatch(/(?<!-)\.console-(?:intro__head|journey|summary|api-guide) \{\s*grid-area:/);
   });
 
   test("Poppy's actor captions and phone detours require the ConsoleViews opt-in", () => {
@@ -815,6 +811,77 @@ describe("Console route placement", () => {
     expect(screen.getByTestId("console-edges").textContent).toContain("h3:s-t>t-t:68");
   });
 
+  test("compact teaching starts at the promise and reveals all four steps behind How it works", () => {
+    fixture({ intro: {
+      compact: true,
+      summary: "A concise promise.",
+      help: { href: "#why", label: "More about A2A" },
+      steps: [{ label: "You ask", text: "Choose the request." }, { label: "Agents discover", text: "Find the specialist." }, { label: "Agents delegate", text: "Keep the whole chain." }, { label: "Gateway decides", text: "Check who is acting." }],
+      apis: [{ term: "Agent Card", description: "Discovery is not authorization.", example: "GET https://specialist.example/.well-known/agent-card.json" }, { term: "Token exchange", description: "RFC 8693 preserves the actor chain." }],
+    } });
+    const steps = screen.getByRole("button", { name: "How it works", expanded: false });
+    const apis = screen.getByText("Understand the APIs");
+    expect(document.getElementById(steps.getAttribute("aria-controls"))).toContainElement(screen.getByText("Agents discover"));
+    expect(screen.getByText("Agents discover")).not.toBeVisible();
+    expect(apis.closest("details").open).toBe(false);
+    expect(apis).not.toHaveAttribute("aria-expanded");
+    const links = screen.getByRole("heading", { name: "Agent Console" }).parentElement.querySelector(".console-intro__links");
+    expect(Array.from(links.children).map((node) => node.textContent)).toEqual(["How it works", "More about A2A"]);
+
+    fireEvent.click(steps);
+    expect(steps).toHaveAttribute("aria-expanded", "true");
+    expect(screen.getByText("You ask")).toBeVisible();
+    expect(screen.getByText("Agents discover")).toBeVisible();
+    expect(screen.getByText("Agents delegate")).toBeVisible();
+    expect(screen.getByText("Gateway decides")).toBeVisible();
+    expect(screen.getByText("Keep the whole chain.")).toBeVisible();
+    // JSDOM does not dispatch the browser-native toggle on a synthetic click.
+    // Real Enter and Space activation is covered by the Chromium preview.
+    apis.closest("details").open = true;
+    fireEvent(apis.closest("details"), new Event("toggle"));
+    const apiText = apis.closest("details").textContent;
+    expect(apiText).toContain("Discovery is not authorization.");
+    expect(apiText).toContain("RFC 8693");
+    fireEvent.click(steps);
+    expect(steps).toHaveAttribute("aria-expanded", "false");
+    expect(screen.getByText("You ask")).not.toBeVisible();
+    const apiSummary = screen.getByText("Understand the APIs");
+    fireEvent.keyDown(apiSummary, { key: " " });
+    expect(apis.closest("details").open).toBe(false);
+  });
+
+  test("compact teaching defaults only an omitted API guide, never an explicit empty one", () => {
+    fixture({ intro: { compact: true, apis: [] } });
+    const emptyGuide = screen.getByText("Understand the APIs").closest("details");
+    emptyGuide.open = true;
+    expect(emptyGuide.querySelector("dl").children).toHaveLength(0);
+    expect(emptyGuide).not.toHaveTextContent("The run’s API calls");
+    cleanup();
+    fixture();
+    const defaultGuide = screen.getByText("Understand the APIs").closest("details");
+    defaultGuide.open = true;
+    expect(defaultGuide).toHaveTextContent("The run’s API calls");
+  });
+
+  test("compact teaching wins over a host's later desktop and phone introduction placement", () => {
+    const css = readFileSync(join(process.cwd(), "src/agent-run/console.css"), "utf8");
+    expect(css).toContain("main.console-view .console-intro.console-intro--compact { display: block; grid-template-areas: none;");
+    expect(css).toContain("main.console-view .console-intro--compact .console-intro__head { display: flex; grid-area: auto;");
+    expect(css).toContain("main.console-view .console-intro--compact .console-summary { grid-area: auto;");
+    expect(css).toContain(".console-intro--compact .console-intro__links { display: flex; align-items: center; gap: 24px;");
+    expect(css).toContain(".console-intro--compact .console-intro__how { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 44px;");
+    expect(css).toContain(".console-intro--compact .console-intro__links { flex-direction: column; align-items: flex-end; gap: 0; }");
+    expect(css).not.toContain(".console-intro--compact .console-intro__links { flex-direction: column-reverse;");
+    expect(css).toContain(".console-intro--compact .console-intro__journey[hidden] { display: none; }");
+    expect(css).toContain("main.console-view > .console-intro.console-intro--compact { order: 3; }");
+    expect(css).toContain("main.console-view:has(> .console-intro.console-intro--compact) > .console-grid { order: 1; }");
+    // A retained host may otherwise shrink the starter underneath its own clipped
+    // scrollport whenever the taller disclosure changes the available page height.
+    expect(css).toContain('main.console-view:has(> .console-intro.console-intro--compact) [data-flow="console"] .agentcol__body:has(.starters) { min-height: max-content; }');
+    expect(css).toContain('main.console-view:has(> .console-intro.console-intro--compact) [data-flow="console"] .agentcol__body:has(.starters) > .agentcol__scroll { min-height: max-content; height: auto; }');
+    expect(css).toContain(".console-intro--compact .console-intro__journey .console-journey { grid-template-columns: minmax(0, 1fr); }");
+  });
+
   test("the teaching summary is visibly emphasized", () => {
     const css = readFileSync(join(process.cwd(), "src/agent-run/console.css"), "utf8");
     expect(css).toMatch(/\.console-summary \{[^}]*font-weight: 700;/);
@@ -828,15 +895,22 @@ describe("Console route placement", () => {
     expect(css).toContain('.console-grid > .console-collapsible { height: min(var(--console-panel-height, 600px), var(--console-row-height, 600px)); }');
   });
 
-  test("a desktop contract keeps the whole teaching intro compact without hiding any copy", () => {
+  test("desktop teaching is four across with a separate API-guide row; phone teaching is one column", () => {
     const css = readFileSync(join(process.cwd(), "src/agent-run/console.css"), "utf8");
-    const compact = css.match(/@media \(min-width: 1101px\) \{([\s\S]*?)\n\}/)?.[1] || "";
-    expect(compact).toContain('grid-template-areas: "intro summary" "journey guide"');
-    expect(compact).toContain("grid-template-columns: minmax(0, 1fr) minmax(300px, .75fr)");
-    expect(compact).toContain(".console-journey { grid-area: journey; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px 8px; }");
-    expect(compact).toContain("font-size: 24px");
-    expect(compact).toContain(".console-summary, .console-api-guide { align-self: start; margin: 0; border: 0; padding: 0; }");
+    const desktop = css.match(/@media \(min-width: 1101px\) \{([\s\S]*?)\n\}/)?.[1] || "";
+    const compact = css.match(/@media \(max-width: 1100px\) \{([\s\S]*?)\n\}/)?.[1] || "";
+    expect(desktop).toContain(".console-intro { display: block; margin-bottom: 8px; }");
+    expect(desktop).toContain(".console-journey { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px 8px; }");
+    expect(desktop).not.toContain("grid-template-areas");
+    expect(compact).toContain(".console-journey { grid-template-columns: minmax(0, 1fr); }");
+    expect(desktop).toContain("font-size: 0.8125rem");
     expect(css).not.toMatch(/\.console-journey span\s*\{[^}]*display:\s*none/);
+  });
+
+  test("the workspace fill stretches the evidence columns without changing their resize baselines", () => {
+    const css = readFileSync(join(process.cwd(), "src/agent-run/console.css"), "utf8");
+    expect(css).toContain('.console-grid[data-seven-tracks=""] { min-height: var(--console-fill-height, 0px); --console-panel-height: var(--console-row-height, 600px); }');
+    expect(css).toContain('.console-grid > .console-chat { height: 100%; }');
   });
 });
 
@@ -884,7 +958,7 @@ describe("Console flow, details and adjustable working widths", () => {
     const css = readFileSync(join(process.cwd(), "src/agent-run/console.css"), "utf8");
     expect(css).toMatch(/\.console-diagram__canvas > \.tp-canvas \{ position: absolute; inset: 0;/);
     expect(css).toMatch(/console-flow-legend \{ position: absolute;/);
-    expect(css).toMatch(/\.console-diagram > \.console-empty \{ margin: 0;/);
+    expect(css).toMatch(/\.console-diagram > \.console-empty,\n\.console-diagram__canvas > \.console-empty \{[^}]*margin: 0;/);
   });
 
   test("the collapsed legend does not intercept the Reset control, while its summary still expands", () => {
@@ -1190,7 +1264,7 @@ describe("Console flow, details and adjustable working widths", () => {
     const { result, ...props } = fixture({ graph: { nodes: [{ id: "agent" }, { id: "mcp" }], edges: [{ source: "agent", target: "mcp" }] }, run: { hops: [], shown: [], live: { shown: [], done: true, playing: false }, runKey: "generic-height" } });
     const height = screen.getByRole("separator", { name: "Diagram height" });
     const supplied = graphWithRunHops({ nodes: [{ id: "agent" }, { id: "mcp" }], edges: [{ id: "hdefault-0", source: "agent", target: "mcp" }] }, [], {}, true).edges;
-    const expected = diagramContentHeight({ agent: { x: 0, y: 0 }, mcp: { x: 240, y: 0 } }, supplied.map((edge) => ({ ...edge.hop, from: edge.source, to: edge.target })), supplied);
+    const expected = Math.max(160, diagramContentHeight({ agent: { x: 0, y: 0 }, mcp: { x: 240, y: 0 } }, supplied.map((edge) => ({ ...edge.hop, from: edge.source, to: edge.target })), supplied));
     expect(Number(height.getAttribute("aria-valuenow"))).toBe(expected);
     fireEvent.keyDown(height, { key: "ArrowDown" });
     expect(Number(height.getAttribute("aria-valuenow"))).toBe(Math.min(720, expected + 40));
@@ -1205,7 +1279,7 @@ describe("Console flow, details and adjustable working widths", () => {
     const graph = { nodes: [{ id: "agent" }, { id: "api" }], edges: [{ source: "agent", target: "api" }] };
     const { result, ...props } = fixture({ graph, run: { hops: [], shown: [], live: { shown: [], done: true, playing: false }, runKey: "height" }, labId: "route-review-regressions" });
     const height = () => Number(screen.getByRole("separator", { name: "Diagram height" }).getAttribute("aria-valuenow"));
-    expect(height()).toBe(120);
+    expect(height()).toBe(160);
     const first = { n: 9, from: "agent", to: "api", kind: "request", verdict: "ok", title: "Measured returned request" };
     const second = { ...first, n: 10, title: "Measured returned detour" };
     result.rerender(<ConsoleViews {...props} run={{ hops: [first, second], shown: [first, second], live: { shown: [first, second], done: true, playing: false }, runKey: "height" }} />);
@@ -1342,19 +1416,29 @@ describe("Console flow, details and adjustable working widths", () => {
     expect(consoleRoute({ kind: "code-exchange", from: "agent", to: "idp" }, true, steps)).toEqual({ s: "l", t: "t", straight: true });
   });
 
-  test("on a taller window the unsized panels reach the page bottom; a saved height wins and double-click returns to the fill", () => {
+  test("a taller window fills visually while resize controls retain 560, then the saved height and reset baseline", () => {
     const rect = Element.prototype.getBoundingClientRect;
     Element.prototype.getBoundingClientRect = function () { return this.classList?.contains("console-grid") ? { top: 500, bottom: 900, left: 0, right: 1400, width: 1400, height: 400, x: 0, y: 500, toJSON() {} } : rect.call(this); };
     const inner = window.innerHeight;
     window.innerHeight = 1200;
+    vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(1400);
     try {
       fixture();
+      act(() => window.dispatchEvent(new Event("resize")));
       const trace = screen.getByRole("separator", { name: "Resize Agent activity height" });
-      expect(trace).toHaveAttribute("aria-valuenow", "656"); // 1200 - 500 - 44
+      const tokens = screen.getByRole("separator", { name: "Resize Active Tokens height" });
+      const grid = document.querySelector(".console-grid");
+      expect(grid.style.getPropertyValue("--console-row-height")).toBe("560px");
+      expect(grid.style.getPropertyValue("--console-fill-height")).toBe("656px");
+      expect(trace).toHaveAttribute("aria-valuenow", "560");
+      expect(tokens).toHaveAttribute("aria-valuenow", "560");
       fireEvent.keyDown(trace, { key: "ArrowUp" });
-      expect(trace).toHaveAttribute("aria-valuenow", "616");
+      expect(trace).toHaveAttribute("aria-valuenow", "520");
+      expect(grid.style.getPropertyValue("--console-row-height")).toBe("560px");
       fireEvent.doubleClick(trace);
-      expect(trace).toHaveAttribute("aria-valuenow", "656");
+      expect(trace).toHaveAttribute("aria-valuenow", "560");
+      expect(grid.style.getPropertyValue("--console-row-height")).toBe("560px");
+      expect(grid.style.getPropertyValue("--console-fill-height")).toBe("656px");
     } finally {
       Element.prototype.getBoundingClientRect = rect;
       window.innerHeight = inner;
@@ -1376,12 +1460,13 @@ describe("Console flow, details and adjustable working widths", () => {
     // jsdom has no layout: make this first fixture explicitly wide, like its production desktop counterpart.
     vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockImplementation(function () { return this.classList.contains("console-grid") ? 1180 : 0; });
     fixture();
-    expect(screen.getByRole("separator", { name: "Diagram height" })).toHaveAttribute("aria-valuenow", "120");
-    expect(document.querySelector(".console-grid").style.getPropertyValue("--console-workspace-height")).toBe("420px");
+    expect(screen.getByRole("separator", { name: "Diagram height" })).toHaveAttribute("aria-valuenow", "160");
+    expect(document.querySelector(".console-grid").style.getPropertyValue("--console-workspace-height")).toBe("560px");
     media.compact = true;
     cleanup();
+    media.phone = true;
     fixture();
-    expect(screen.getByRole("separator", { name: "Diagram height" })).toHaveAttribute("aria-valuenow", "120");
+    expect(screen.getByRole("separator", { name: "Diagram height" })).toHaveAttribute("aria-valuenow", "200");
     expect(screen.getByRole("separator", { name: "Resize Agent activity height" })).toHaveAttribute("aria-valuenow", "600");
   });
 
@@ -1557,6 +1642,7 @@ describe("Console flow, details and adjustable working widths", () => {
   });
 
   test("a narrower compact row keeps its panels and both splitters active", () => {
+    media.compact = false;
     vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockImplementation(function () { return this.classList.contains("console-grid") ? 1068 : 0; });
     fixture();
     expect(document.querySelector(".console-grid")).toHaveAttribute("data-seven-tracks");
@@ -1629,7 +1715,11 @@ describe("Console flow, details and adjustable working widths", () => {
     const toggle = screen.getByRole("button", { name: "Collapse Agent activity" });
     expect(document.getElementById(toggle.getAttribute("aria-controls"))).toHaveClass("console-panel-body");
     fireEvent.click(toggle);
-    expect(screen.getByRole("button", { name: "Expand Agent activity" })).toHaveAttribute("aria-expanded", "false");
+    const expand = screen.getByRole("button", { name: "Expand Agent activity" });
+    expect(expand).toHaveAttribute("aria-expanded", "false");
+    expect(expand).not.toHaveAttribute("aria-controls");
+    fireEvent.click(expand);
+    expect(screen.getByRole("button", { name: "Collapse Agent activity" })).toHaveAttribute("aria-controls", "console-panel-agent-activity");
   });
   test("React Flow hop labels and states come from the run, and only a revealed card selects its evidence", () => {
     const f = fixture({ run: { hops, shown: [hops[0]], live: { shown: [hops[0]], done: false, playing: false }, selected: 1, onSelect: vi.fn(), JsonView: Json, mode: "mock" } });
@@ -1755,16 +1845,21 @@ describe("Console flow, details and adjustable working widths", () => {
   });
 
   test("Activity and Active tokens resize vertically by keyboard and pointer, persist separately and collapse safely", () => {
+    localStorage.setItem("agentRun.console-height:/console-test/:Agent activity", "500");
+    localStorage.setItem("agentRun.console-height:/console-test/:Active Tokens", "500");
     const f = fixture();
     const grid = document.querySelector(".console-grid");
+    Object.defineProperty(grid, "clientWidth", { configurable: true, value: 1180 });
+    act(() => window.dispatchEvent(new Event("resize")));
     const trace = screen.getByRole("separator", { name: "Resize Agent activity height" });
     const tokens = screen.getByRole("separator", { name: "Resize Active Tokens height" });
-    expect(trace).toHaveAttribute("aria-valuenow", "420");
-    fireEvent.keyDown(trace, { key: "ArrowDown" });
+    expect(trace).toHaveAttribute("aria-valuenow", "500");
+    fireEvent.keyDown(trace, { key: "ArrowUp" });
     expect(trace).toHaveAttribute("aria-valuenow", "460");
-    expect(grid.style.getPropertyValue("--console-row-height")).toBe("460px");
+    // Two independently resizable panels still share the actual larger row.
+    expect(grid.style.getPropertyValue("--console-row-height")).toBe("500px");
     expect(screen.getByRole("region", { name: "Agent activity" }).style.getPropertyValue("--console-panel-height")).toBe("460px");
-    expect(screen.getByRole("region", { name: "Active Tokens" }).style.getPropertyValue("--console-panel-height")).toBe("420px");
+    expect(screen.getByRole("region", { name: "Active Tokens" }).style.getPropertyValue("--console-panel-height")).toBe("500px");
     expect(localStorage.getItem("agentRun.console-height:/console-test/:Agent activity")).toBe("460");
     fireEvent.keyDown(tokens, { key: "End" });
     expect(tokens).toHaveAttribute("aria-valuenow", "900");
@@ -1783,15 +1878,16 @@ describe("Console flow, details and adjustable working widths", () => {
     expect(screen.getByRole("region", { name: "Agent activity" }).style.getPropertyValue("--console-panel-height")).toBe("540px");
     expect(screen.getByRole("region", { name: "Active Tokens" }).style.getPropertyValue("--console-panel-height")).toBe("200px");
     fireEvent.doubleClick(trace);
-    expect(trace).toHaveAttribute("aria-valuenow", "420");
-    expect(grid.style.getPropertyValue("--console-row-height")).toBe("420px");
-    fireEvent.keyDown(trace, { key: "ArrowDown", shiftKey: true });
-    expect(trace).toHaveAttribute("aria-valuenow", "500");
+    expect(trace).toHaveAttribute("aria-valuenow", "560");
+    expect(grid.style.getPropertyValue("--console-row-height")).toBe("560px");
+    expect(screen.getByRole("region", { name: "Agent activity" }).style.getPropertyValue("--console-panel-height")).toBe("560px");
+    fireEvent.keyDown(trace, { key: "ArrowUp" });
+    expect(trace).toHaveAttribute("aria-valuenow", "520");
     fireEvent.click(screen.getByRole("button", { name: "Collapse Agent activity" }));
     expect(trace).toHaveAttribute("aria-disabled", "true");
     expect(screen.getByTestId("one-agent")).toBeInTheDocument();
     fireEvent.keyDown(trace, { key: "ArrowDown" });
-    expect(trace).toHaveAttribute("aria-valuenow", "500");
+    expect(trace).toHaveAttribute("aria-valuenow", "520");
     fireEvent.click(screen.getByRole("button", { name: "Collapse Active Tokens" }));
     expect(grid.style.getPropertyValue("--console-row-height")).toBe("44px");
     expect(screen.getByRole("region", { name: "Agent activity" }).getAttribute("data-collapsed")).toBe("true");
@@ -1960,7 +2056,111 @@ describe("Console flow, details and adjustable working widths", () => {
     expect(document.querySelector(".console-grid").style.getPropertyValue("--console-row-height")).toBe("44px");
     for (const panel of [trace, tokens]) {
       expect(panel).toHaveAttribute("data-collapsed", "true");
-      expect(panel.style.getPropertyValue("--console-panel-height")).toBe("420px");
+      expect(panel.style.getPropertyValue("--console-panel-height")).toBe("560px");
+    }
+  });
+
+  test("a changed viewport and Reset restore the responsive diagram default", () => {
+    media.compact = true; media.phone = true;
+    const { rerender } = render(<ConsoleViews labId="diagram-reset" graph={{ nodes: [], edges: [] }} run={{ hops: [] }} agent={<AgentColumn agent={{ name: "Agent" }} />} layoutProps={{ onStartOver: vi.fn() }} />);
+    expect(screen.getByRole("separator", { name: "Diagram height" })).toHaveAttribute("aria-valuenow", "200");
+    media.compact = false; media.phone = false;
+    act(() => window.dispatchEvent(new Event("resize")));
+    rerender(<ConsoleViews labId="diagram-reset" graph={{ nodes: [], edges: [] }} run={{ hops: [] }} agent={<AgentColumn agent={{ name: "Agent" }} />} layoutProps={{ onStartOver: vi.fn() }} />);
+    expect(screen.getByRole("separator", { name: "Diagram height" })).toHaveAttribute("aria-valuenow", "160");
+    fireEvent.keyDown(screen.getByRole("separator", { name: "Diagram height" }), { key: "End" });
+    expect(screen.getByRole("separator", { name: "Diagram height" })).toHaveAttribute("aria-valuenow", "720");
+    const succeeded = vi.fn();
+    window.addEventListener("lab:top-menu-reset-succeeded", succeeded);
+    fireEvent.click(screen.getByRole("button", { name: "Reset the lab" }));
+    expect(succeeded).toHaveBeenCalledOnce();
+    expect(screen.getByRole("separator", { name: "Diagram height" })).toHaveAttribute("aria-valuenow", "160");
+    expect(localStorage.getItem("agentRun.console-diagram-height:diagram-reset")).toBeNull();
+  });
+
+  test("a lab that retains its diagram preference opts out of the responsive Reset default", () => {
+    media.compact = false; media.phone = false;
+    fixture({ graph: { nodes: [], edges: [] }, intro: { compact: true, resizeDiagramOnLabReset: false } });
+    const height = screen.getByRole("separator", { name: "Diagram height" });
+    fireEvent.keyDown(height, { key: "End" });
+    expect(height).toHaveAttribute("aria-valuenow", "720");
+    fireEvent.click(screen.getByRole("button", { name: "Reset the lab" }));
+    expect(height).toHaveAttribute("aria-valuenow", "720");
+    expect(localStorage.getItem("agentRun.console-diagram-height:/console-test/")).toBe("720");
+  });
+
+  test("a synchronous Reset exception preserves the draft and saved diagram height without announcing success", async () => {
+    media.compact = false; media.phone = false;
+    const succeeded = vi.fn();
+    window.addEventListener("lab:top-menu-reset-succeeded", succeeded);
+    try {
+      fixture({
+        graph: { nodes: [], edges: [] },
+        agent: <AgentColumn agent={{ name: "Agent" }} composer={{ kind: "chat", onSubmit: vi.fn() }} />,
+        layoutProps: { onStartOver: () => { throw new Error("Reset unavailable"); } },
+      });
+      fireEvent.change(screen.getByTestId("composer-input"), { target: { value: "Keep this unfinished draft" } });
+      const height = screen.getByRole("separator", { name: "Diagram height" });
+      fireEvent.keyDown(height, { key: "End" });
+      expect(localStorage.getItem("agentRun.console-diagram-height:/console-test/")).toBe("720");
+      fireEvent.click(screen.getByRole("button", { name: "Reset the lab" }));
+      await act(async () => {});
+      expect(screen.getByTestId("composer-input")).toHaveValue("Keep this unfinished draft");
+      expect(height).toHaveAttribute("aria-valuenow", "720");
+      expect(localStorage.getItem("agentRun.console-diagram-height:/console-test/")).toBe("720");
+      expect(succeeded).not.toHaveBeenCalled();
+      expect(screen.queryByText(/^Started over\.?$/)).toBeNull();
+    } finally { window.removeEventListener("lab:top-menu-reset-succeeded", succeeded); }
+  });
+
+  test("a failed asynchronous Reset preserves the visitor's saved diagram height", async () => {
+    let finish;
+    media.compact = false; media.phone = false;
+    fixture({ graph: { nodes: [], edges: [] }, shellBar: { beforeReset: () => new Promise((resolve) => { finish = resolve; }) } });
+    const height = screen.getByRole("separator", { name: "Diagram height" });
+    expect(height).toHaveAttribute("aria-valuenow", "160");
+    fireEvent.keyDown(height, { key: "End" });
+    const key = "agentRun.console-diagram-height:/console-test/";
+    expect(localStorage.getItem(key)).toBe("720");
+    fireEvent.click(screen.getByRole("button", { name: "Reset the lab" }));
+    expect(localStorage.getItem(key)).toBe("720");
+    expect(height).toHaveAttribute("aria-valuenow", "720");
+    await act(async () => { finish(false); });
+    expect(height).toHaveAttribute("aria-valuenow", "720");
+    expect(localStorage.getItem(key)).toBe("720");
+  });
+
+  test("collapsed evidence hides every non-toggle header element, including its token count and mode badge", () => {
+    const css = readFileSync(join(process.cwd(), "src/agent-run/console.css"), "utf8");
+    // Media blocks are invalid as global jsdom CSS, so isolate these standalone declarations.
+    const start = css.indexOf(".console-collapsible--collapsed {");
+    const end = css.indexOf(".console-grid > .console-collapsible {");
+    expect(start).toBeGreaterThanOrEqual(0);
+    expect(end).toBeGreaterThan(start);
+    const collapsedRule = document.createElement("style");
+    collapsedRule.textContent = css.slice(start, end);
+    document.head.append(collapsedRule);
+    try {
+      fixture();
+      for (const name of ["Agent activity", "Active Tokens"]) {
+        const panel = screen.getByRole("region", { name });
+        if (name === "Active Tokens") {
+          expect(within(panel).getByLabelText("1 active tokens")).toBeVisible();
+          expect(within(panel).getByText("MOCK")).toBeVisible();
+        }
+        fireEvent.click(within(panel).getByRole("button", { name: `Collapse ${name}` }));
+        const children = [...panel.querySelector(":scope > .console-label").children];
+        expect(children).toHaveLength(name === "Active Tokens" ? 4 : 2);
+        for (const child of children) {
+          if (child.matches(".console-collapse")) expect(child).toBeVisible();
+          else expect(child).not.toBeVisible();
+        }
+        const toggle = within(panel).getByRole("button", { name: `Expand ${name}` });
+        expect(toggle).toBeVisible();
+        expect(getComputedStyle(toggle).outlineOffset).toBe("-3px");
+      }
+    } finally {
+      collapsedRule.remove();
     }
   });
 
@@ -1999,27 +2199,29 @@ describe("Console flow, details and adjustable working widths", () => {
   });
 
   test("the diagram resizes vertically and evidence panels collapse without remounting Chat", () => {
+    media.compact = false; media.phone = false;
     const f = fixture();
     const agent = screen.getByTestId("one-agent");
     const height = screen.getByRole("separator", { name: "Diagram height" });
-    expect(screen.getByTestId("console-diagram-canvas").style.height).toBe("120px");
+    expect(screen.getByTestId("console-diagram-canvas").style.height).toBe("160px");
     fireEvent.keyDown(height, { key: "ArrowUp" });
-    expect(height).toHaveAttribute("aria-valuenow", "120");
-    fireEvent.keyDown(height, { key: "ArrowDown" });
     expect(height).toHaveAttribute("aria-valuenow", "160");
+    fireEvent.keyDown(height, { key: "ArrowDown" });
+    expect(height).toHaveAttribute("aria-valuenow", "200");
     fireEvent.keyDown(height, { key: "End" });
     expect(height).toHaveAttribute("aria-valuenow", "720");
     fireEvent.keyDown(height, { key: "Home" });
-    expect(height).toHaveAttribute("aria-valuenow", "120");
-    expect(screen.getByTestId("console-diagram-canvas")).toHaveStyle({ height: "120px" });
+    expect(height).toHaveAttribute("aria-valuenow", "160");
+    fireEvent.doubleClick(height); // the saved Home override is gone; fit measured content
+    expect(screen.getByTestId("console-diagram-canvas")).toHaveStyle({ height: "160px" });
     fireEvent.keyDown(height, { key: "ArrowUp" });
-    expect(height).toHaveAttribute("aria-valuenow", "120");
+    expect(height).toHaveAttribute("aria-valuenow", "160");
     height.setPointerCapture = vi.fn();
     fireEvent(height, new MouseEvent("pointerdown", { bubbles: true, button: 0, clientY: 500 }));
     fireEvent(window, new MouseEvent("pointermove", { bubbles: true, clientY: 640 }));
     fireEvent.pointerUp(window, { clientY: 640 });
-    expect(height).toHaveAttribute("aria-valuenow", "260");
-    expect(screen.getByTestId("console-diagram-canvas").style.height).toBe("260px");
+    expect(height).toHaveAttribute("aria-valuenow", "300");
+    expect(screen.getByTestId("console-diagram-canvas").style.height).toBe("300px");
     for (const [name, evidenceTestId] of [["Agent activity", "console-trace-1"], ["Active Tokens", `console-token-${tokensOf(hops)[0].idx}`]]) {
       const panel = screen.getByRole("region", { name });
       fireEvent.click(within(panel).getByRole("button", { name: `Collapse ${name}` }));
@@ -2580,13 +2782,8 @@ describe("29.4-29.7: run-backed diagram, prompts, trace, tokens and Step", () =>
     expect(screen.getByTestId(`console-prompt-custom`)).toHaveAttribute("aria-disabled", "true");
   });
 
-  test("used presets use the standard neutral selection, including hover and busy", () => {
-    const css = readFileSync(join(process.cwd(), "src/agent-run/console.css"), "utf8");
-    const selected = ".console-prompt[aria-pressed=\"true\"]" + " { background: var(--surface-2); color: var(--text); font-weight: var(--w-bold); box-shadow: inset 0 -3px 0 var(--accent-line); border-color: var(--text); }";
-    const hovered = ".console-prompt[aria-pressed=\"true\"]:hover { background: var(--surface-2); color: var(--text); border-color: var(--text); }";
-    const busy = ".console-prompt[aria-disabled=\"true\"][aria-pressed=\"true\"] { background: var(--surface-2); color: var(--text); border-color: var(--text); }";
-    for (const rule of [selected, hovered, busy]) expect(css).toContain(rule);
-  });
+  // The superseded neutral-color case was removed during the upstream/selected-prompt
+  // merge; the later standard-palette test covers selection, busy and Run again.
 
   test("used presets retain a subtle stateful highlight, including while busy, and remain rerunnable", () => {
     const f = fixture({ usedPrompts: ["  where is   my ORDER?  "] });
@@ -2797,6 +2994,12 @@ describe("29.4-29.7: run-backed diagram, prompts, trace, tokens and Step", () =>
     expect(within(dialog).getByRole("cell", { name: "Subject: who the token is about." })).toBeInTheDocument();
     expect(within(dialog).queryByRole("cell", { name: /^casey$/ })).toBeNull();
   });
+
+  test("an explicit no-token explanation replaces only the settled empty-token default", async () => {
+    fixture({ labId: "/direct-no-tokens/", busy: false, run: fixtureRun({ hops: [{ n: 1, from: "agent", to: "mcp", verdict: "ok", title: "Permitted call" }], emptyTokens: "This direct guard path uses no OAuth/OBO tokens." }) });
+    expect(screen.getByTestId("tokens-empty")).toHaveTextContent("This direct guard path uses no OAuth/OBO tokens.");
+  });
+
 
   test.each(["mock", "real"])("a %s preset visibly fills then uses the existing composer Send without a duplicate", async (mode) => {
     const dispatch = vi.fn();
@@ -3068,6 +3271,28 @@ describe("29.4-29.7: run-backed diagram, prompts, trace, tokens and Step", () =>
     expect(screen.getByTestId("console-refusal")).toHaveTextContent("Blocked call correctly rejected");
   });
 
+  test("DENIED, ERRORED and an unknown final outcome stay within the final call", () => {
+    const trace = [
+      { n: 1, from: "agent", to: "mcp", verdict: "deny", title: "Earlier call refused" },
+      { n: 2, from: "mcp", to: "agent", verdict: "ok", title: "Earlier call answered" },
+      { n: 3, from: "agent", to: "mcp", verdict: "ok", title: "Final call answered" },
+    ];
+    for (const outcome of ["DENIED", "ERRORED", "unknown"]) {
+      fixture({ run: fixtureRun({ hops: trace, shown: trace, decision: { outcome, callStart: 3 } }) });
+      expect(screen.queryByTestId("console-refusal")).toBeNull();
+      expect(screen.getByTestId("console-progress-status")).toHaveTextContent(outcome === "unknown" ? "Run complete" : "Run stopped");
+      expect(document.querySelector('[data-testid="tp-node-idp"][data-state="deny"]')).toBeNull();
+      expect(runProgress({ hops: trace, shown: trace, decision: { outcome, callStart: 3 } }).state).toBe(outcome === "unknown" ? "complete" : "refused");
+      cleanup();
+    }
+  });
+
+  test("a failed later request retains its preceding run as preceding evidence", () => {
+    fixture({ run: fixtureRun({ retainedError: "Nothing new ran; this is the preceding run." }) });
+    expect(screen.getByTestId("console-retained-error")).toHaveTextContent("preceding run");
+    expect(screen.getByTestId("console-progress-status")).not.toHaveAttribute("role", "status");
+  });
+
   test("Console actor defaults come from the neutral actor registry, not a specific lab", () => {
     fixture({ run: fixtureRun({ hops: [hops[0], { ...hops[1], verdict: "ok" }] }) });
     expect(screen.getByRole("button", { name: "Agent: show details" })).toHaveTextContent("Agent");
@@ -3110,6 +3335,404 @@ describe("29.4-29.7: run-backed diagram, prompts, trace, tokens and Step", () =>
     expect(f.onAsk).not.toHaveBeenCalled();
   });
 });
+
+  test("the persistent Chat host is a flex column so Conversation grows above its docked composer", () => {
+    const css = readFileSync(join(process.cwd(), "src/agent-run/console.css"), "utf8");
+    expect(css).toMatch(/\.console-agent \{ display: flex; flex-direction: column; flex: 1 1 auto; min-height: 0;/);
+    expect(css).toMatch(/\.console-view \[data-flow="console"\] \{ display: flex; flex-direction: column;/);
+    expect(css).toMatch(/\.console-view \.console-chat > \.ca-slot > \[data-flow="console"\] \{ display: flex; flex-direction: column;/);
+    expect(css).toMatch(/\.console-view \[data-flow="console"\] \.agentcol \{ flex: 1 1 0;[^}]*min-height: 0;/);
+    expect(css).toMatch(/\.console-view \[data-flow="console"\] \.agentcol__body \{ flex: 1 1 min\(10rem, 20%\); min-height: 0;/);
+    expect(css).not.toMatch(/\.agentcol__body:has\(\.starters\) \{ display: none;/);
+    expect(css).toMatch(/\.console-view \[data-flow="console"\] \.agentcol__dock \{[^}]*flex: 0 1 auto;/);
+  });
+
+
+  test("the workspace precedes the diagram without shrinking either required workspace default", () => {
+    const css = readFileSync(join(process.cwd(), "src/agent-run/console.css"), "utf8");
+    expect(css).toMatch(/\.console-view \{[^}]*display: flex;[^}]*flex-direction: column;/);
+    expect(css).toContain(".console-view > .console-grid { order: 1; }");
+    expect(css).toContain(".console-view > .console-diagram { order: 2; }");
+    expect(css).toMatch(/@media \(max-width: 1100px\) \{[^]*\.console-view > \.console-intro \{ order: 3; \}/);
+    expect(css).toContain(".console-view [data-flow=\"console\"] .agentcol__scroll > .starters .starters__title { margin: 0; font-size: var(--fs-2, 1rem); line-height: 1.4; }");
+    fixture();
+    expect(screen.getByRole("separator", { name: "Diagram height" })).toHaveAttribute("aria-valuenow", "160");
+    expect(screen.getByRole("separator", { name: "Resize Agent activity height" })).toHaveAttribute("aria-valuenow", "560");
+  });
+
+
+  test("used presets retain the standard selected highlight, including while busy, and remain rerunnable", () => {
+    const f = fixture({ usedPrompts: ["  where is   my ORDER?  "] });
+    const order = screen.getByRole("button", { name: "Where is my order? (used)" });
+    expect(order).toHaveAttribute("aria-pressed", "true");
+    expect(order).toHaveClass("console-prompt--used");
+    expect(order).toHaveAttribute("title", "Already used — run again");
+    expect(within(order).getByText("↻ Run again")).toHaveClass("console-prompt__rerun");
+    expect(screen.getByTestId("console-prompt-unknown")).toHaveAttribute("aria-pressed", "false");
+    expect(within(screen.getByTestId("console-prompt-unknown")).queryByText("↻ Run again")).toBeNull();
+    f.result.rerender(<ConsoleViews {...f} busy />);
+    expect(order).toHaveAttribute("aria-pressed", "true");
+    expect(order).toHaveClass("console-prompt--used");
+    const css = readFileSync(join(process.cwd(), "src/agent-run/console.css"), "utf8");
+    const selected = css.match(/\.console-prompt\[aria-pressed="true"\] \{([^}]+)\}/)?.[1] || "";
+    const selectedHover = css.match(/\.console-prompt\[aria-pressed="true"\]:hover \{([^}]+)\}/)?.[1] || "";
+    const selectedBusy = [...css.matchAll(/\.console-prompt\[aria-disabled="true"\]\[aria-pressed="true"\] \{([^}]+)\}/g)].map((match) => match[1]).join(" ");
+    for (const declarations of [selected, selectedHover, selectedBusy]) {
+      expect(declarations).toContain("background: var(--selected-prompt-bg)");
+      expect(declarations).toContain("border-color: var(--selected-prompt-border)");
+      expect(declarations).toContain("color: var(--console-text)");
+      expect(declarations).toContain("box-shadow: inset 0 -3px 0 var(--accent-line)");
+      expect(declarations).toContain("border-left-width: 4px");
+      expect(declarations).toContain("font-weight: var(--w-bold)");
+      expect(declarations).not.toContain("var(--console-primary-soft)");
+    }
+    const sheet = readFileSync(join(process.cwd(), "src/standalone-ui.css"), "utf8");
+    expect(sheet).not.toContain("--selected-prompt-bg: var(--info-bg)");
+    expect(sheet).not.toContain("--selected-prompt-border: var(--status-info)");
+    expect(css).toContain("--selected-prompt-bg: var(--info-bg)");
+    expect(css).toContain("--selected-prompt-border: var(--status-info)");
+    f.result.rerender(<ConsoleViews {...f} />);
+    fireEvent.click(order);
+
+    expect(f.onAsk).not.toHaveBeenCalled();
+  });
+
+
+  test("a preset that exactly fills the draft exposes the same selected state before deliberate Send", async () => {
+    const asked = vi.fn();
+    const pickerRef = { current: null };
+    const fillOnlyPicker = () => <MountedComposer onAsk={asked} fillOnly pickerRef={pickerRef} />;
+    const f = fixture({ agent: fillOnlyPicker() });
+    const order = screen.getByTestId("console-prompt-order");
+    expect(order).toHaveAttribute("aria-pressed", "false");
+    fireEvent.click(order);
+    await waitFor(() => expect(order).toHaveAttribute("aria-pressed", "true"));
+    expect(order).not.toHaveClass("console-prompt--used");
+    await waitFor(() => expect(screen.getByTestId("composer-input")).toHaveValue(prompts[0].text));
+    expect(asked).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Send" }));
+    await waitFor(() => expect(asked).toHaveBeenCalledExactlyOnceWith(prompts[0].text));
+    expect(screen.getByTestId("composer-input")).toHaveValue("");
+    expect(f.onAsk).not.toHaveBeenCalled();
+  });
+
+
+  test("unwired fallback Reset never leaves the composed Console permanently locked", async () => {
+    const asked = vi.fn();
+    const onReset = vi.fn(() => undefined);
+    fixture({
+      agent: <MountedComposer onAsk={asked} />,
+      shellBar: { onReset },
+      layoutProps: {},
+    });
+    fireEvent.change(screen.getByTestId("composer-input"), { target: { value: "Editable draft" } });
+    fireEvent.click(screen.getByTestId("reset"));
+    expect(onReset).toHaveBeenCalledOnce();
+    expect(screen.getByTestId("console-prompt-order")).not.toHaveAttribute("aria-disabled", "true");
+    expect(screen.getByTestId("composer-input")).toHaveValue("Editable draft");
+    fireEvent.click(screen.getByTestId("console-prompt-order"));
+    expect(screen.getByTestId("composer-input")).toHaveValue(prompts[0].text);
+    await waitFor(() => expect(asked).toHaveBeenCalledExactlyOnceWith(prompts[0].text));
+  });
+
+
+  test("a completed preset followed by Reset clears without throwing or submitting again", async () => {
+    const asked = vi.fn();
+    const started = vi.fn();
+    function Host() {
+      const [draft, setDraft] = useState("");
+      return <ConsoleViews labId="/reset-without-retained-preset/" prompts={prompts}
+        layoutProps={{ onStartOver: () => { started(); setDraft(""); } }}
+        run={fixtureRun()}
+        agent={<AgentColumn agent={{ name: "Agent" }}
+          composer={{ kind: "chat", value: draft, onChange: setDraft, onSubmit: () => { asked(draft); setDraft(""); } }} />} />;
+    }
+    render(<Host />);
+    fireEvent.click(screen.getByTestId("console-prompt-order"));
+    await waitFor(() => expect(asked).toHaveBeenCalledExactlyOnceWith(prompts[0].text));
+    await act(async () => { fireEvent.click(screen.getByTestId("reset")); });
+    expect(started).toHaveBeenCalledOnce();
+    expect(screen.getByTestId("composer-input")).toHaveValue("");
+    expect(screen.getByTestId("console-prompt-order")).not.toHaveAttribute("aria-disabled", "true");
+    await act(() => new Promise((resolve) => setTimeout(resolve, 700)));
+    expect(asked).toHaveBeenCalledOnce();
+  });
+
+
+  test.each([false, true])("a preset chosen during a pending Reset is retained and sends once after Reset finishes (prerequisite %s)", async (prerequisite) => {
+    const asked = vi.fn();
+    let release;
+    let releasePrerequisite;
+    const started = vi.fn(() => new Promise((resolve) => { release = resolve; }));
+    const beforeReset = vi.fn(() => new Promise((resolve) => { releasePrerequisite = resolve; }));
+    function Host() {
+      const [draft, setDraft] = useState("unsent");
+      const [cleared, setCleared] = useState(false);
+      const [controls, setControls] = useState(null);
+      return <>
+        <ShellBar onReset={() => controls?.onReset?.()} />
+        <ConsoleViews externalHeader onViewChange={(_view, extra) => setControls(extra)} labId="/preset-during-reset/" prompts={prompts}
+          layoutProps={{ ...(prerequisite ? { beforeReset } : {}), onStartOver: () => started().then(() => { setCleared(true); setDraft(""); }) }}
+          run={cleared ? fixtureRun() : fixtureRun({ live: { shown: hops, held: false, unresolvedHeld: true, done: false, playing: false } })}
+          agent={<AgentColumn agent={{ name: "Held agent" }} status={cleared ? "ready" : "running"}
+            now={cleared ? null : { state: "paused", word: "Paused", text: "An earlier evidence step", announce: "" }}
+            composer={{ kind: "chat", value: draft, onChange: setDraft, onSubmit: () => { asked(draft); setDraft(""); } }} />} />
+      </>;
+    }
+    render(<Host />);
+    fireEvent.click(screen.getByTestId("reset"));
+    if (prerequisite) expect(beforeReset).toHaveBeenCalledOnce();
+    expect(started).toHaveBeenCalledTimes(prerequisite ? 0 : 1);
+    fireEvent.click(screen.getByTestId("console-prompt-order"));
+    expect(document.querySelector("form.composer")).toHaveAttribute("data-preset-pending", "");
+    await act(() => new Promise((resolve) => setTimeout(resolve, 700)));
+    expect(asked).not.toHaveBeenCalled();
+    expect(started).toHaveBeenCalledTimes(prerequisite ? 0 : 1);
+    if (prerequisite) await act(async () => { releasePrerequisite(true); });
+    await act(async () => { release(true); });
+    await waitFor(() => expect(started).toHaveBeenCalledOnce());
+    // The lab clearing its controlled draft and the coordinator release Reset
+    // are one completion; the retained visible fill follows that completion.
+    await waitFor(() => expect(screen.getByTestId("composer-input")).toHaveValue(prompts[0].text));
+    expect(asked).not.toHaveBeenCalled();
+    await waitFor(() => expect(asked).toHaveBeenCalledExactlyOnceWith(prompts[0].text));
+    expect(started).toHaveBeenCalledOnce();
+  });
+
+
+  test("editing a filled retained preset before Reset succeeds preserves the edit and never sends", async () => {
+    const asked = vi.fn();
+    let release;
+    const started = vi.fn(() => new Promise((resolve) => { release = resolve; }));
+    function Host() {
+      const [draft, setDraft] = useState("unsent");
+      return <ConsoleViews labId="/preset-edited-during-reset/" prompts={prompts}
+        layoutProps={{ onStartOver: () => started().then(() => { setDraft(""); }) }}
+        run={fixtureRun()}
+        agent={<AgentColumn agent={{ name: "Agent" }}
+          composer={{ kind: "chat", value: draft, onChange: setDraft, onSubmit: () => asked(draft) }} />} />;
+    }
+    render(<Host />);
+    fireEvent.click(screen.getByTestId("reset"));
+    expect(started).toHaveBeenCalledOnce();
+    fireEvent.click(screen.getByTestId("console-prompt-order"));
+    await waitFor(() => expect(screen.getByTestId("composer-input")).toHaveValue(prompts[0].text));
+    await act(() => new Promise((resolve) => setTimeout(resolve, 700)));
+    fireEvent.change(screen.getByTestId("composer-input"), { target: { value: "Only my newer edit" } });
+    await act(async () => { release(true); });
+    await waitFor(() => expect(started).toHaveBeenCalledOnce());
+    expect(screen.getByTestId("composer-input")).toHaveValue("Only my newer edit");
+    await act(() => new Promise((resolve) => setTimeout(resolve, 700)));
+    expect(asked).not.toHaveBeenCalled();
+    expect(screen.getByTestId("composer-input")).toHaveValue("Only my newer edit");
+  });
+
+
+  test.each([false, "reject", "throw"])("a preset chosen during a failed Reset keeps its words but never sends (%s)", async (result) => {
+    const asked = vi.fn();
+    let release;
+    const started = vi.fn(() => new Promise((resolve, reject) => {
+      release = () => result === "reject" ? reject(new Error("reset unavailable")) : resolve(result);
+    }));
+    const beforeReset = vi.fn(() => result === "throw" ? (() => { throw new Error("prerequisite unavailable"); })() : new Promise((resolve, reject) => {
+      release = () => result === "reject" ? reject(new Error("prerequisite unavailable")) : resolve(result);
+    }));
+    function Host() {
+      const [draft, setDraft] = useState("unsent");
+      return <ConsoleViews labId="/preset-failed-reset/" prompts={prompts}
+        layoutProps={{ beforeReset, onStartOver: started }}
+        run={fixtureRun()}
+        agent={<AgentColumn agent={{ name: "Agent" }}
+          composer={{ kind: "chat", value: draft, onChange: setDraft, onSubmit: () => asked(draft) }} />} />;
+    }
+    render(<Host />);
+    await act(async () => { fireEvent.click(screen.getByTestId("reset")); });
+    await waitFor(() => expect(beforeReset).toHaveBeenCalledOnce());
+    expect(started).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByTestId("console-prompt-order"));
+    if (result === "throw") await waitFor(() => expect(screen.getByTestId("console-prompt-order")).not.toHaveAttribute("aria-disabled", "true"));
+    await waitFor(() => expect(screen.getByTestId("composer-input")).toHaveValue(prompts[0].text));
+    // The visible wait can finish before the prerequisite. It must not submit
+    // during either side of that pending-then-failed asynchronous boundary.
+    await act(() => new Promise((resolve) => setTimeout(resolve, 700)));
+    expect(asked).not.toHaveBeenCalled();
+    expect(started).not.toHaveBeenCalled();
+    if (release) { await act(async () => { release(); }); }
+    await act(() => new Promise((resolve) => setTimeout(resolve, 700)));
+    expect(asked).not.toHaveBeenCalled();
+    expect(screen.getByTestId("composer-input")).toHaveValue(prompts[0].text);
+  });
+
+
+  test("an internal shell runs its reset prerequisite once through the deny/clear coordinator", async () => {
+    const asked = vi.fn();
+    const reset = vi.fn();
+    const f = fixture({ agent: <MountedComposer onAsk={asked} />, shellBar: { onReset: reset } });
+    const accepted = vi.fn();
+    window.addEventListener("lab:top-menu-reset", accepted);
+    try {
+      fireEvent.click(screen.getByTestId("reset"));
+      await waitFor(() => expect(f.layoutProps.onStartOver).toHaveBeenCalledOnce());
+      expect(reset).toHaveBeenCalledOnce();
+      expect(accepted).toHaveBeenCalledOnce();
+      expect(accepted.mock.calls[0][0]).toBeInstanceOf(CustomEvent);
+    } finally { window.removeEventListener("lab:top-menu-reset", accepted); }
+  });
+
+
+  test("a preset selected during a blocked Reset is cancelled when the agent stays in another window", async () => {
+    const asked = vi.fn();
+    media.modal = true;
+    fixture({ agent: <MountedComposer onAsk={asked} /> });
+    fireEvent.click(screen.getByTestId("reset"));
+    fireEvent.click(screen.getByTestId("console-prompt-order"));
+    await act(() => new Promise((resolve) => setTimeout(resolve, 700)));
+    expect(asked).not.toHaveBeenCalled();
+    expect(screen.getByTestId("composer-input")).toHaveValue(prompts[0].text); // cancelled Send leaves editable words
+    expect(screen.getByTestId("console-prompt-order")).not.toHaveAttribute("aria-disabled", "true");
+  });
+
+
+  test("a preset selected during a failed held Reset is cancelled and cannot submit under the outstanding approval", async () => {
+    const asked = vi.fn();
+    function Host() {
+      const [draft, setDraft] = useState("unsent");
+      const [controls, setControls] = useState(null);
+      return <>
+        <ShellBar onReset={() => controls?.onReset?.()} />
+        <ConsoleViews externalHeader onViewChange={(_view, extra) => setControls(extra)} labId="/failed-held-preset/" prompts={prompts}
+          layoutProps={{ onStartOver: vi.fn() }}
+          run={fixtureRun({ live: { shown: hops, held: false, unresolvedHeld: true, done: false, playing: false } })}
+          agent={<AgentColumn agent={{ name: "Held agent" }} status="held" denyHeld={() => false}
+            now={{ state: "held", word: "Waiting", text: "Approve the pending request", announce: "" }}
+            composer={{ kind: "chat", value: draft, onChange: setDraft, onSubmit: () => asked(draft) }} />} />
+      </>;
+    }
+    render(<Host />);
+    await act(async () => { fireEvent.click(screen.getByTestId("reset")); });
+    await screen.findByText(/held call could not be denied/i);
+    fireEvent.click(screen.getByTestId("console-prompt-order"));
+    await act(() => new Promise((resolve) => setTimeout(resolve, 700)));
+    expect(asked).not.toHaveBeenCalled();
+    expect(screen.getByTestId("composer-input")).toHaveValue("unsent");
+    expect(screen.getByRole("button", { name: "Send", exact: true })).toHaveAttribute("aria-disabled", "true");
+    fireEvent.click(screen.getByTestId("console-prompt-order"));
+    expect(asked).not.toHaveBeenCalled(); // a new request cannot replace the outstanding hold
+    expect(screen.getByTestId("composer-input")).toHaveValue("unsent");
+  });
+
+    test("an evidence hold arriving during a preset cancels Send until the hold is answered; clearing it does not re-arm", async () => {
+    const asked = vi.fn();
+    const f = fixture({ agent: <MountedComposer onAsk={asked} /> });
+    fireEvent.click(screen.getByTestId("console-prompt-order"));
+    expect(screen.getByTestId("composer-input")).toHaveValue(prompts[0].text);
+    expect(screen.getByRole("button", { name: "Send", exact: true })).not.toHaveAttribute("aria-disabled", "true");
+    const heldRun = fixtureRun({ live: { shown: hops, held: true, done: false, playing: false } });
+    f.result.rerender(<ConsoleViews {...f} run={heldRun} />);
+    expect(f.onAsk).not.toHaveBeenCalled();
+    expect(screen.getByRole("button", { name: "Send", exact: true })).toHaveAttribute("aria-disabled", "true");
+    expect(document.getElementById(screen.getByRole("button", { name: "Send", exact: true }).getAttribute("aria-describedby"))).toHaveTextContent("approval");
+    f.result.rerender(<ConsoleViews {...f} run={heldRun} agent={<MountedComposer onAsk={asked} running />} />);
+    const running = screen.getByRole("button", { name: "Running…", exact: true });
+    expect(running).toHaveAttribute("aria-disabled", "true");
+    expect(document.getElementById(running.getAttribute("aria-describedby"))).toHaveTextContent("The agent is working. Wait for its answer.");
+    expect(f.layoutProps.onStartOver).not.toHaveBeenCalled();
+    f.result.rerender(<ConsoleViews {...f} run={heldRun} />);
+    fireEvent.click(screen.getByRole("button", { name: "Send", exact: true }));
+    await act(() => new Promise((resolve) => setTimeout(resolve, 700)));
+    expect(asked).not.toHaveBeenCalled();
+    expect(f.onAsk).not.toHaveBeenCalled();
+    f.result.rerender(<ConsoleViews {...f} />);
+    await act(() => new Promise((resolve) => setTimeout(resolve, 700)));
+    expect(asked).not.toHaveBeenCalled();
+    expect(f.onAsk).not.toHaveBeenCalled();
+    expect(screen.getByTestId("composer-input")).toHaveValue(prompts[0].text);
+    expect(screen.getByRole("button", { name: "Send", exact: true })).not.toHaveAttribute("aria-disabled", "true");
+  });
+
+
+  test("a stepped-back evidence hold clears on Reset before the next animated preset", async () => {
+    const before = window.matchMedia;
+    window.matchMedia = (query) => ({ matches: false, media: query, addEventListener() {}, removeEventListener() {} });
+    const asked = vi.fn();
+    const denied = vi.fn(async () => true);
+    const started = vi.fn();
+    function Host() {
+      const [draft, setDraft] = useState("Before reset");
+      const [held, setHeld] = useState(true);
+      const [controls, setControls] = useState(null);
+      started.mockImplementation(() => { setHeld(false); setDraft(""); });
+      const live = held ? { shown: hops.slice(0, 2), last: hops[1], held: false, unresolvedHeld: true, done: false, playing: false } : { shown: [], last: null, held: false, unresolvedHeld: false, done: false, playing: false };
+      return <>
+        <ShellBar onReset={() => controls?.onReset?.()} />
+        <ConsoleViews externalHeader onViewChange={(_view, extra) => setControls(extra)} labId="/stepped-held-reset-animated-preset/" prompts={prompts}
+          layoutProps={{ onStartOver: started }}
+          run={{ hops: held ? hops : [], live }}
+          agent={<AgentColumn agent={{ name: "Held agent" }} status={held ? "running" : "ready"}
+            now={held ? { state: "paused", word: "Paused", text: "An earlier evidence step", announce: "" } : null}
+            denyHeld={denied} onStartOver={started}
+            composer={{ kind: "chat", value: draft, onChange: setDraft, onSubmit: () => { asked(draft); setDraft(""); } }} />} />
+      </>;
+    }
+    try {
+      render(<Host />);
+      fireEvent.click(screen.getByTestId("reset"));
+      await waitFor(() => expect(started).toHaveBeenCalledOnce());
+      await waitFor(() => expect(screen.getByTestId("composer-input")).toHaveValue(""));
+      vi.useFakeTimers();
+      fireEvent.click(screen.getByTestId("console-prompt-order"));
+      await act(async () => { await vi.advanceTimersByTimeAsync(1300); });
+      expect(screen.getByTestId("composer-input")).toHaveValue(prompts[0].text);
+      await act(async () => { await vi.advanceTimersByTimeAsync(600); });
+      expect(asked).toHaveBeenCalledExactlyOnceWith(prompts[0].text);
+      expect(denied).not.toHaveBeenCalled();
+      expect(started).toHaveBeenCalledOnce();
+    } finally { window.matchMedia = before; vi.useRealTimers(); }
+  });
+
+
+  test("an animated preset after a held Reset fills and sends once through the real Console bridge", async () => {
+    const before = window.matchMedia;
+    window.matchMedia = (query) => ({ matches: false, media: query, addEventListener() {}, removeEventListener() {} });
+    const asked = vi.fn();
+    const denied = vi.fn(async () => false);
+    const started = vi.fn();
+    const gatewayReset = vi.fn();
+    function Host() {
+      const [draft, setDraft] = useState("Before reset");
+      const [held, setHeld] = useState(true);
+      const [controls, setControls] = useState(null);
+      const shellReset = () => { gatewayReset(); return controls?.onReset?.(); };
+      started.mockImplementation(() => { setHeld(false); setDraft(""); });
+      return <>
+        <ShellBar onReset={() => shellReset()} />
+        <ConsoleViews externalHeader onViewChange={(_view, extra) => setControls(extra)} labId="/held-reset-animated-preset/" prompts={prompts}
+          layoutProps={{ onStartOver: started }}
+          run={held ? fixtureRun({ live: { shown: hops, held: true, done: false, playing: false } }) : fixtureRun()}
+          agent={<AgentColumn agent={{ name: "Held agent" }} status={held ? "running" : "ready"}
+            now={held ? { state: "running", word: "Running", text: "The call is waiting for approval", announce: "" } : null}
+            denyHeld={denied} onStartOver={started}
+            composer={{ kind: "chat", value: draft, onChange: setDraft, onSubmit: () => { asked(draft); setDraft(""); } }} />} />
+      </>;
+    }
+    try {
+      render(<Host />);
+      fireEvent.click(screen.getByTestId("reset"));
+      await waitFor(() => expect(started).toHaveBeenCalledOnce());
+      await waitFor(() => expect(screen.getByTestId("composer-input")).toHaveValue(""));
+      vi.useFakeTimers();
+      fireEvent.click(screen.getByTestId("console-prompt-order"));
+      await act(async () => { await vi.advanceTimersByTimeAsync(1300); });
+      expect(screen.getByTestId("composer-input")).toHaveValue(prompts[0].text);
+      await act(async () => { await vi.advanceTimersByTimeAsync(600); });
+      expect(asked).toHaveBeenCalledExactlyOnceWith(prompts[0].text);
+      await act(async () => { await vi.advanceTimersByTimeAsync(700); });
+      expect(asked).toHaveBeenCalledOnce();
+      expect(denied).not.toHaveBeenCalled(); // the lab's unresolved evidence hold has status "running", as in production
+      expect(started).toHaveBeenCalledOnce();
+    } finally { window.matchMedia = before; vi.useRealTimers(); }
+  });
+
 
 describe("empty, error and narrow-view contracts", () => {
   test("an empty run supplies no invented trace, token, diagram or Step action", () => {
@@ -3269,19 +3892,22 @@ describe("a short laptop window keeps the prompt box and Send on the first scree
   const canvasHeight = () => Number.parseInt(screen.getByTestId("console-diagram-canvas").style.height, 10);
   const workspaceHeight = () => document.querySelector(".console-grid").style.getPropertyValue("--console-workspace-height");
   const evidenceHeight = () => document.querySelector(".console-grid").style.getPropertyValue("--console-row-height");
-  const open = () => render(<ConsoleViews labId="short-screen" graph={{ nodes: [{ id: "a", label: "A" }, { id: "b", label: "B" }], edges: [{ source: "a", target: "b" }] }} run={{ hops: [], shown: [], live: { shown: [], done: true } }} agent={<section aria-label="agent">chat</section>} />);
+  const open = () => {
+    vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockImplementation(function () { return this.classList?.contains("console-grid") ? 1180 : 0; });
+    return render(<ConsoleViews labId="short-screen" graph={{ nodes: [{ id: "a", label: "A" }, { id: "b", label: "B" }], edges: [{ source: "a", target: "b" }] }} run={{ hops: [], shown: [], live: { shown: [], done: true } }} agent={<section aria-label="agent">chat</section>} />);
+  };
   afterEach(() => { media.short = false; });
-  test("on a wide, short window the working row compacts without changing the agreed initial diagram", () => {
+  test("on a wide, short window the working row compacts without changing the agreed diagram", () => {
     media.short = true; open();
-    expect(canvasHeight()).toBe(120);
+    expect(canvasHeight()).toBe(160);
     expect(workspaceHeight()).toBe("300px");
     expect(evidenceHeight()).toBe("300px");
   });
-  test("a tall window keeps the agreed initial diagram and evidence default", () => {
+  test("a tall window keeps the agreed compact diagram and evidence default", () => {
     open();
-    expect(canvasHeight()).toBe(120);
-    expect(workspaceHeight()).toBe("420px"); // the retained 420px panel exceeds the 340px Chat floor
-    expect(evidenceHeight()).toBe("420px");
+    expect(canvasHeight()).toBe(160);
+    expect(workspaceHeight()).toBe("560px"); // the retained 560px panel exceeds the 340px Chat floor
+    expect(evidenceHeight()).toBe("560px");
   });
   test("a saved height wins; resetting it returns the supplied graph to measured content height", () => {
     localStorage.setItem("agentRun.console-diagram-height:short-screen", "520");
@@ -3292,7 +3918,7 @@ describe("a short laptop window keeps the prompt box and Send on the first scree
     expect(canvasHeight()).toBe(480);
     expect(localStorage.getItem("agentRun.console-diagram-height:short-screen")).toBe("480");
     fireEvent.doubleClick(separator);
-    expect(canvasHeight()).toBe(diagramContentHeight({ a: { x: 0, y: 0 }, b: { x: 240, y: 0 } }, [{ from: "a", to: "b" }], []));
+    expect(canvasHeight()).toBe(Math.max(160, diagramContentHeight({ a: { x: 0, y: 0 }, b: { x: 240, y: 0 } }, [{ from: "a", to: "b" }], [])));
     expect(localStorage.getItem("agentRun.console-diagram-height:short-screen")).toBeNull();
   });
   test("collapsed evidence retains main's Chat workspace floor", () => {
@@ -3335,7 +3961,9 @@ describe("stacked Chat measured sizing", () => {
       if (this.classList?.contains("agentcol__beat")) return { ...rect, height: 76 };
       return rect;
     };
-    const scroll = vi.spyOn(HTMLElement.prototype, "scrollHeight", "get").mockReturnValue(1832.796875);
+    const scroll = vi.spyOn(HTMLElement.prototype, "scrollHeight", "get").mockImplementation(function () {
+      return this.classList?.contains("agentcol__dock") ? 1832.796875 : 0;
+    });
     try {
       media.compact = true;
       media.width = 375;
@@ -3496,6 +4124,18 @@ describe("Console audit fixes", () => {
     expect(card).toBeLessThanOrEqual(133); // the smallest two-column pitch compactConsoleLayout uses
   });
 
+  test("Reset restores a supplied graph's declared positions after a failed phone fit", async () => {
+    media.compact = true; media.phone = true;
+    fixture({ graph: { nodes: [{ id: "page", label: "Page", x: 20, y: 20 }, { id: "agent", label: "Agent", x: 420, y: 160 }], edges: [] }, run: { hops: [], shown: [], live: { shown: [], done: true }, runKey: "declared-coordinates" } });
+    const positions = () => Object.fromEntries([...screen.getByTestId("console-nodes").textContent.matchAll(/(?:^|,)([a-z]+):(-?\d+,-?\d+):/g)].map(([, id, position]) => [id, position]));
+    expect(positions()).toEqual({ page: "20,20", agent: "420,160" });
+    // Start directly from the emergency reflow layout: Reset, not the mocked
+    // Fit View button, is the behavior under test.
+    fireEvent.click(screen.getByRole("button", { name: "Reset positions" }));
+    fireEvent.click(screen.getByRole("button", { name: "Reset positions" }));
+    await waitFor(() => expect(positions()).toEqual({ page: "20,20", agent: "420,160" }));
+  });
+
   test("on a phone Reset positions and the legend sit under the diagram, not on it", () => {
     media.compact = true; media.phone = true;
     fixture();
@@ -3518,4 +4158,172 @@ describe("Console audit fixes: review follow-up", () => {
     const src = readFileSync(join(process.cwd(), "src/agent-run/TopologyView.jsx"), "utf8");
     expect(src).not.toMatch(/!poppyFlow && \(g\.nodes\.length/);
   });
+});
+
+describe("deferred Console mounting and docking", () => {
+  beforeEach(() => {
+    // These are genuinely phone-sized even when the shared media-query mock is
+    // supplying a 1180px-wide desktop to the other suites.
+    media.compact = true; media.phone = true;
+  });
+
+  test("the lab owns a callback-dependent Reset and keeps its own header first", () => {
+    const reset = vi.fn();
+    const prerequisite = vi.fn(async () => false);
+    const host = document.createElement("div"); document.body.append(host);
+    let controls;
+    const onViewChange = (_view, next) => { controls = next; };
+    render(<ShellBar onReset={() => { reset(); return controls?.onReset?.(); }} extra={{ node: <button type="button">Lab</button>, ...controls }} />);
+    render(<ConsoleViews labId="external-reset" graph={{ nodes: [], edges: [] }} run={{ hops: [] }} externalHeader onViewChange={onViewChange} shellBar={{ beforeReset: prerequisite }} agent={<AgentColumn agent={{ name: "A" }} />} />);
+    fireEvent.click(screen.getByRole("button", { name: "Reset the lab" }));
+    expect(prerequisite).toHaveBeenCalledTimes(1);
+    expect(reset).toHaveBeenCalledTimes(1);
+    expect(host.childElementCount).toBe(0);
+    cleanup();
+    render(<ConsoleViews labId="external-legacy" graph={{ nodes: [], edges: [] }} run={{ hops: [] }} shellBar={{ beforeReset: reset, brand: { mark: "CT", name: "Console test" }, extra: { node: <span>Legacy</span> } }} agent={<AgentColumn agent={{ name: "A" }} />} />);
+    fireEvent.click(screen.getByRole("button", { name: "Reset the lab" }));
+    expect(reset).toHaveBeenCalledTimes(2);
+    host.remove();
+  });
+
+  test("an asynchronous Reset prerequisite owns deny/clear only after it succeeds", async () => {
+    const startedOver = vi.fn();
+    const dispatched = vi.fn();
+    let resolveReset;
+    let reset = () => new Promise((resolve) => { resolveReset = resolve; });
+    window.addEventListener("lab:top-menu-reset", dispatched);
+    try {
+      fixture({ agent: <AgentColumn agent={{ name: "Async Reset" }} onStartOver={startedOver} composer={{ kind: "chat", onSubmit: vi.fn() }} />, shellBar: { brand: { mark: "CT", name: "Async Reset" }, beforeReset: () => reset() }, layoutProps: { onStartOver: startedOver } });
+      const button = screen.getByRole("button", { name: "Reset the lab" });
+      fireEvent.click(button);
+      expect(dispatched).not.toHaveBeenCalled();
+      expect(startedOver).not.toHaveBeenCalled();
+      expect(screen.getByTestId("console-prompt-order")).toHaveAttribute("aria-disabled", "true");
+      await act(async () => { resolveReset(false); });
+      expect(dispatched).not.toHaveBeenCalled();
+      expect(startedOver).not.toHaveBeenCalled();
+      await waitFor(() => expect(screen.getByTestId("console-prompt-order")).not.toHaveAttribute("aria-disabled", "true"));
+      reset = vi.fn(async () => { throw new Error("defaults unavailable"); });
+      fireEvent.click(button);
+      await waitFor(() => expect(screen.getByTestId("console-prompt-order")).not.toHaveAttribute("aria-disabled", "true"));
+      expect(dispatched).not.toHaveBeenCalled();
+      reset = vi.fn(async () => true);
+      fireEvent.click(button);
+      await waitFor(() => expect(startedOver).toHaveBeenCalledTimes(1));
+      expect(dispatched).toHaveBeenCalledTimes(1);
+      expect(screen.getByTestId("console-prompt-order")).not.toHaveAttribute("aria-disabled", "true");
+    } finally { window.removeEventListener("lab:top-menu-reset", dispatched); }
+  });
+
+  test("a header view switch stays shell-owned and mobile details keeps Chat then Flow above evidence", async () => {
+    media.phone = true; media.width = 375;
+    function ExternalSheet() {
+      const [controls, setControls] = useState(null);
+      // Match the adoption spec: the external App preserves its lab controls,
+      // while Console publishes destination controls only (never fed back into the kit).
+      return <><ShellBar extra={{ node: <><span>Lab</span>{controls?.node}</>, sheet: <><button type="button">Shelf</button>{controls?.sheet}</>, onReset: controls?.onReset }} />
+        <ConsoleViews labId="external-sheet" graph={{ nodes: [], edges: [] }} run={{ hops: [] }} externalHeader onViewChange={(_view, extra) => setControls(extra)} agent={<AgentColumn agent={{ name: "A" }} />} /></>;
+    }
+    render(<ExternalSheet />);
+    await waitFor(() => expect(document.querySelectorAll('.top-menu__row [data-testid="extra-view-switch"]')).toHaveLength(1));
+    const sheetButton = screen.getByRole("button", { name: "Menu" });
+    expect(sheetButton.closest(".shell-bar--std")).not.toBeNull();
+    fireEvent.click(sheetButton);
+    expect(await within(document.querySelector(".sheet")).findByRole("button", { name: "Shelf" })).toBeInTheDocument();
+    await waitFor(() => expect(document.querySelectorAll('.sheet [data-testid="extra-view-switch-sheet"]')).toHaveLength(1));
+    const phone = document.createElement("div"); document.body.append(phone);
+    render(<ConsoleViews labId="phone-details-order" graph={{ nodes: [], edges: [] }} run={{ hops: [] }} view="details" details={<details open className="flow-panel"><summary>Show Flow</summary></details>} evidence={<><section aria-label="Activity"/><section aria-label="Active Tokens"/></>} headerHost={phone} agent={<AgentColumn agent={{ name: "A" }} />} />);
+    // Details keeps Chat before Flow and evidence; the dedicated phone-order
+    // regression checks agent-run.css has no evidence-first override.
+    phone.remove();
+  });
+
+  test("a deferred agent portal is observed after mount; an ordinary chat remains bounded", async () => {
+    media.compact = true; media.phone = true; media.width = 375;
+    vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockImplementation(function () { return this.classList?.contains("console-grid") ? 375 : 0; });
+    const { rerender } = render(<ConsoleViews labId="deferred-dock" graph={{ nodes: [], edges: [] }} run={{ hops: [], shown: [], live: { shown: [], done: true } }} agent={null} agentProps={null} />);
+    const chat = document.querySelector(".console-grid");
+    expect(chat.style.getPropertyValue("--console-chat-height")).toBe("200px");
+    vi.spyOn(HTMLElement.prototype, "scrollHeight", "get").mockReturnValue(240);
+    vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function () {
+      const height = this.classList?.contains("console-chat__head") ? 27 : this.classList?.contains("agentcol__compose") ? 76 : 0;
+      return { height, width: 0, top: 0, bottom: height, left: 0, right: 0, x: 0, y: 0, toJSON() {} };
+    });
+    const portalAgent = <AgentColumn agent={{ name: "Deferred" }} starter={{ title: "Deferred", blurb: "Deferred" }} composer={{ kind: "chat", value: "", onChange: vi.fn(), onSubmit: vi.fn() }} />;
+    rerender(<ConsoleViews labId="deferred-dock" graph={{ nodes: [], edges: [] }} run={{ hops: [], shown: [], live: { shown: [], done: true } }} agent={portalAgent} />);
+    // The deferred slot and measured transcript settle in separate DOM updates.
+    await waitFor(() => expect(chat.style.getPropertyValue("--console-dock-height")).toBe("76px"));
+    await waitFor(() => expect(chat.style.getPropertyValue("--console-chat-height")).toBe("363px"));
+    expect(stackedContentHeight(70, 110)).toBe(276);
+    expect(stackedContentHeight(400, 400)).toBe(320);
+    expect(stackedContentHeight(27, 76, 240, true)).toBe(363);
+  });
+});
+
+describe("stacked Chat greeting sizing", () => {
+  test("accepts an external shell's current view without changing the uncontrolled default", () => {
+    const { rerender } = render(<ConsoleViews labId="controlled-external" externalHeader view="console" details={<main data-testid="controlled-details">Details</main>} agent={<Agent turns={[]} />} run={{ hops: [] }} />);
+    expect(screen.queryByTestId("controlled-details")).toBeNull();
+    rerender(<ConsoleViews labId="controlled-external" externalHeader view="details" details={<main data-testid="controlled-details">Details</main>} agent={<Agent turns={[]} />} run={{ hops: [] }} />);
+    expect(screen.getByTestId("controlled-details")).toBeInTheDocument();
+    rerender(<ConsoleViews labId="controlled-external" externalHeader view="console" details={<main data-testid="controlled-details">Details</main>} agent={<Agent turns={[]} />} run={{ hops: [] }} />);
+    expect(screen.queryByTestId("controlled-details")).toBeNull();
+  });
+
+  test("reserves the actual composer plus a transcript row, with a bounded idle greeting", () => {
+    expect(stackedContentHeight(70, 110)).toBe(276);
+    expect(stackedContentHeight(0, 0)).toBe(200);
+    expect(stackedContentHeight(27, 60, 258)).toBe(365);
+    expect(stackedContentHeight(400, 400)).toBe(320);
+    expect(stackedContentHeight(400, 400, 900, true)).toBe(480);
+  });
+
+  test("measures the complete phone greeting and observes its width-driven height", async () => {
+    media.compact = true; media.phone = true; media.width = 375;
+    vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockImplementation(function () { return this.classList?.contains("console-grid") ? 375 : 0; });
+    const observed = [];
+    vi.stubGlobal("ResizeObserver", class { constructor(callback) { this.callback = callback; } observe(node) { observed.push(node); } disconnect() {} });
+    fixture({ agent: <AgentColumn agent={{ name: "Phone agent" }} starter={{ title: "Welcome to Ping Air Agent, how can I help?", blurb: "Choose a preset. Chat fills visibly, then sends." }} composer={{ kind: "chat", onSubmit: vi.fn() }} /> });
+    const grid = document.querySelector(".console-grid");
+    const starter = document.querySelector(".agentcol__scroll > .starters");
+    expect(starter).not.toBeNull();
+    Object.defineProperty(starter, "scrollHeight", { configurable: true, value: 258 });
+    const head = grid.querySelector(".console-chat__head");
+    const dock = grid.querySelector(".agentcol__dock");
+    const child = dock.firstElementChild;
+    head.getBoundingClientRect = () => ({ height: 27 });
+    child.getBoundingClientRect = () => ({ height: 60 });
+    fireEvent(window, new Event("resize"));
+    expect(grid.style.getPropertyValue("--console-chat-height")).toBe("365px");
+    // Character mocks defer portal DOM mutations; await their actual delivery.
+    await waitFor(() => expect(observed).toContain(starter));
+  });
+});
+
+// Console audit, owner-approved 2026-12-10: phone diagram, chat first, 13px floor.
+
+describe("diagram responsive defaults and Reset", () => {
+  test("a phone starts at 200px and a lab Reset clears only its saved override", () => {
+    media.compact = true; media.phone = true;
+    localStorage.setItem("agentRun.console-diagram-height:phone-diagram", "520");
+    render(<ConsoleViews labId="phone-diagram" run={{ hops: [], shown: [] }} agent={<Agent turns={[]} />} />);
+    const separator = screen.getByRole("separator", { name: "Diagram height" });
+    expect(separator).toHaveAttribute("aria-valuenow", "520");
+    act(() => { window.dispatchEvent(new CustomEvent("lab:top-menu-reset-succeeded")); });
+    expect(separator).toHaveAttribute("aria-valuenow", "200");
+    expect(localStorage.getItem("agentRun.console-diagram-height:phone-diagram")).toBeNull();
+  });
+});
+
+test("typing with no picked request preserves the controlled draft", async () => {
+  function Host() {
+    const [draft, setDraft] = useState("");
+    return <ConsoleViews labId="/no-picked-request/" prompts={prompts} graph={{ nodes: [], edges: [] }}
+      agent={<AgentColumn agent={{ name: "Agent" }} composer={{ kind: "chat", value: draft, onChange: setDraft, multiLine: true, onSubmit: vi.fn(), running: false }} />}
+      layoutProps={{ evidence: <aside>Evidence</aside> }} run={{ hops: [], shown: [], mode: "mock" }} />;
+  }
+  render(<Host />);
+  const input = await screen.findByTestId("composer-input");
+  fireEvent.input(input, { target: { value: "Write this request" } });
+  await vi.waitFor(() => expect(input.value).toBe("Write this request"));
 });

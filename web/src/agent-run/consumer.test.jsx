@@ -472,7 +472,7 @@ function ViewsLab({ details, onRun = () => {}, overlays = null }) {
     <ConsumerViews labId={LAB} site={site} user="alex" prompts={prompts} onAsk={ask} agent={agentEl}
       shellBar={{ brand: { mark: "PA", name: "PingAir" }, theme: { value: "light", onChange() {} } }}
       layoutProps={{ labId: LAB, onStartOver: () => setTurns([]), evidence: <aside data-testid="evidence">five views</aside> }}
-      details={details || ((slot) => <main data-testid="details-page"><h1>Details</h1>{slot}</main>)} overlays={overlays} />
+      details={details || ((slot) => <div data-flow="details" data-testid="details-page">{slot}</div>)} overlays={overlays} />
   );
 }
 
@@ -504,7 +504,7 @@ describe("ConsumerViews (29.1-29.3)", () => {
     const second = vi.fn();
     const el = (onAsk) => (
       <ConsumerViews labId={LAB} site={site} user="alex" prompts={prompts} onAsk={onAsk} agent={<AgentColumn agent={agent} turns={[]} composer={{ kind: "chat", onSubmit() {} }} />}
-        shellBar={{ brand: { mark: "PA", name: "PingAir" } }} layoutProps={{ labId: LAB }} details={(slot) => <main>{slot}</main>} />
+        shellBar={{ brand: { mark: "PA", name: "PingAir" } }} layoutProps={{ labId: LAB }} details={(slot) => <div data-flow="details">{slot}</div>} />
     );
     const { rerender } = render(el(first));
     rerender(el(second));
@@ -512,6 +512,21 @@ describe("ConsumerViews (29.1-29.3)", () => {
     expect(first).not.toHaveBeenCalled();
     expect(second).toHaveBeenCalledTimes(1);
   });
+  test("every consumer skin forwards its view to the placement layout rather than implying Details", () => {
+    window.matchMedia = (query) => ({ matches: true, media: query, addEventListener() {}, removeEventListener() {} });
+    const ordinary = render(<AgentRunLayout agent={<AgentColumn agent={agent} composer={{ kind: "chat" }} />} />);
+    expect(ordinary.getByRole("button", { name: "Float the agent over the page" })).toBeInTheDocument();
+    expect(ordinary.getByRole("button", { name: "Open the agent in its own window" })).toBeInTheDocument();
+    ordinary.unmount();
+    const { rerender } = render(<ViewsLab />);
+    expect(screen.getByTestId("agent-run")).toHaveAttribute("data-flow", "site");
+    rerender(<ViewsLab />);
+    fireEvent.click(screen.getByTestId("site-expand"));
+    expect(screen.getByTestId("agent-run")).toHaveAttribute("data-flow", "full");
+    expect(screen.queryByRole("button", { name: "Float the agent over the page" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Open the agent in its own window" })).toBeNull();
+  });
+
   test("opens on the site under the one ShellBar, with the agent and the consumer greeting in the corner panel", () => {
     render(<ViewsLab />);
     expect(screen.getAllByTestId("shell-bar")).toHaveLength(1);
@@ -558,7 +573,7 @@ describe("ConsumerViews (29.1-29.3)", () => {
     for (const extra of [{ node: <button type="button" data-testid="lab-extra">Run log</button>, sheet: <button type="button" data-testid="lab-extra-sheet">Run log</button> }, <button type="button" data-testid="lab-extra">Run log</button>]) {
       const { unmount } = render(
         <ConsumerViews labId={LAB} site={site} user="alex" prompts={prompts} onAsk={() => {}} agent={<AgentColumn agent={agent} turns={[]} composer={{ kind: "chat", onSubmit() {} }} />}
-          shellBar={{ brand: { mark: "PA", name: "PingAir" }, extra }} layoutProps={{ labId: LAB }} details={(slot) => <main>{slot}</main>} />,
+          shellBar={{ brand: { mark: "PA", name: "PingAir" }, extra }} layoutProps={{ labId: LAB }} details={(slot) => <div data-flow="details">{slot}</div>} />,
       );
       const bar = screen.getByTestId("shell-bar");
       expect(within(bar).getByTestId("lab-extra")).toBeInTheDocument();

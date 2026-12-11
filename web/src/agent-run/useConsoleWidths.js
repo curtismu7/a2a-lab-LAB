@@ -49,7 +49,8 @@ export default function useConsoleWidths(labId, { traceCollapsed = false, tokens
   const [widths, setWidths] = useState(() => readWidths(key));
   const current = useRef(widths);
   current.current = widths;
-  const [total, setTotal] = useState(1180);
+  // Start conservatively until the browser measures the content box.
+  const [total, setTotal] = useState(976);
   const grid = useRef(null);
   const stopDrag = useRef(() => {});
   // Native order is pointer-down, pointer-up, click, then dblclick. Suppress the
@@ -283,20 +284,24 @@ export default function useConsoleWidths(labId, { traceCollapsed = false, tokens
 }
 
 // A wide window that is short (a laptop): the Console trims its unsized evidence and working row so the prompt box and Send stay on the
-// first screen (owner 2026-12-09). Saved sizes and the agreed 240/200px diagram defaults still win.
+// first screen (owner 2026-12-09). Saved sizes and the agreed 160/200px diagram defaults still win.
 export const useShortScreen = () => useMediaQuery("(min-width: 1101px) and (max-height: 900px)");
 export function useEvidenceHeight(labId, panel, collapsed, fill = 0) {
   const key = `agentRun.console-height:${labId}:${panel}`;
   const stacked = useMediaQuery("(max-width: 900px)");
   const short = useShortScreen();
   // The diagram/evidence defaults retain their established 1100px threshold; only
-  // the four-column working-row stacking boundary moved to 900px.
+  // the four-column working-row stacking boundary moved to 900px. The resize
+  // handle owns the documented baseline; CSS stretches evidence to fill only
+  // the actual workspace.
   const compactDefaults = useMediaQuery("(max-width: 1100px)");
-  const initialHeight = compactDefaults ? 600 : Math.min(900, Math.max(short ? 300 : 420, fill));
+  const initialHeight = stacked || compactDefaults ? 600 : Math.min(900, Math.max(short ? 300 : 560, fill));
   const [saved, setSaved] = useState(() => {
     try { const value = Number(localStorage.getItem(key)); return value >= 200 && value <= 900 ? value : null; } catch { return null; }
   });
   const height = saved ?? initialHeight;
+  // Resize controls report and increment the agreed baseline. The CSS-only workspace
+  // fill can be taller, but must not turn the next ArrowDown into a larger jump.
   const stopDrag = useRef(() => {});
   useEffect(() => () => stopDrag.current(), []);
   const resize = useCallback((next) => {
@@ -336,29 +341,44 @@ export function useEvidenceHeight(labId, panel, collapsed, fill = 0) {
   return { height, handle };
 }
 
-export function useDiagramHeight(labId, { fitContent = false } = {}) {
-  const phone = useMediaQuery("(max-width: 1100px)");
+export function useDiagramHeight(labId, { fitContent = false, resizeOnReset = false } = {}) {
+  const phone = useMediaQuery("(max-width: 600px)");
   const key = `agentRun.console-diagram-height:${labId}`;
-  const initial = phone ? 120 : 120;
-  const [height, setHeight] = useState(() => {
-    try { const value = Number(localStorage.getItem(key)); return value >= 120 && value <= 720 ? value : null; } catch { return null; }
+  const minimum = 160;
+  const initial = phone ? 200 : 160;
+  const [saved, setHeight] = useState(() => {
+    try { const value = Number(localStorage.getItem(key)); return value >= minimum && value <= 720 ? value : null; } catch { return null; }
   });
   const [measured, setMeasured] = useState(initial);
   const onMeasure = useCallback((next) => {
-    const value = Math.max(120, Math.min(720, Math.round(next || 120)));
+    const value = Math.max(phone ? 200 : 160, Math.min(720, Math.round(next || (phone ? 200 : 160))));
     setMeasured((old) => old === value ? old : value);
-  }, []);
+  }, [phone]);
+  const resizedInitial = useRef(initial);
+  // A breakpoint change restores the unsaved responsive default in the same
+  // render; it does not discard a visitor's deliberate saved override.
+  const breakpointChanged = resizedInitial.current !== initial;
+  if (breakpointChanged) resizedInitial.current = initial;
+  const responsiveMeasured = breakpointChanged && saved == null ? initial : measured;
+  const height = saved;
   const stopDrag = useRef(() => {});
   useEffect(() => () => stopDrag.current(), []);
   const resize = (next) => {
-    const value = next == null ? null : Math.max(120, Math.min(720, Math.round(next)));
+    const value = next == null ? null : Math.max(minimum, Math.min(720, Math.round(next)));
     setHeight(value);
     try { value == null ? localStorage.removeItem(key) : localStorage.setItem(key, String(value)); } catch { /* page only */ }
   };
-  const currentHeight = height ?? (fitContent ? measured : initial);
+  const currentHeight = height ?? (fitContent ? responsiveMeasured : initial);
+  // A lab Reset removes the visitor override and restores the responsive initial size.
+  useEffect(() => {
+    if (!resizeOnReset) return undefined;
+    const reset = () => { setMeasured(initial); resize(null); };
+    window.addEventListener("lab:top-menu-reset-succeeded", reset);
+    return () => window.removeEventListener("lab:top-menu-reset-succeeded", reset);
+  }, [key, initial, resizeOnReset]); // eslint-disable-line react-hooks/exhaustive-deps
   const onKeyDown = (event) => {
     if (event.key === "Enter" || event.key === "Delete") { event.preventDefault(); resize(null); return; }
-    const steps = { ArrowUp: -40, ArrowDown: 40, Home: 120, End: 720 };
+    const steps = { ArrowUp: -40, ArrowDown: 40, Home: minimum, End: 720 };
     if (!(event.key in steps)) return;
     event.preventDefault();
     resize(event.key === "ArrowUp" || event.key === "ArrowDown" ? currentHeight + steps[event.key] : steps[event.key]);
