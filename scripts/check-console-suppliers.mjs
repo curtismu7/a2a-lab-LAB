@@ -5,10 +5,14 @@ import fs from "node:fs";
 import path from "node:path";
 import { execFileSync } from "node:child_process";
 
-// #1243 merged the first-viewport standard. Never use an open supplier PR or worktree.
-export const CONSOLE = "2a9733c8d1e7ef87de0b12a7e902bc3934f6e315";
-export const COMPANIONS = CONSOLE;
-const meta = execFileSync("git", ["rev-parse", "--show-toplevel"], { cwd: path.resolve(import.meta.dirname, "../../.."), encoding: "utf8" }).trim();
+// #1319 merged the collapsed evidence-header fix. Never use an open supplier PR or worktree.
+export const CONSOLE = "12150ab85b609dc2b85c47661ddc15fbcaf8907d";
+export const COMPANIONS = "2a9733c8d1e7ef87de0b12a7e902bc3934f6e315";
+// The local standalone sibling supplies immutable canonical revisions; a standalone
+// CI checkout has no meta-repository, so its recursive pin test covers every source byte.
+export const CANONICAL_CHECKOUT = process.env.CONSOLE_META || path.resolve(import.meta.dirname, "../../..");
+export const hasCanonicalSource = () => fs.existsSync(path.join(CANONICAL_CHECKOUT, ".git"));
+const meta = execFileSync("git", ["-C", CANONICAL_CHECKOUT, "rev-parse", "--show-toplevel"], { encoding: "utf8" }).trim();
 const revision = (kit) => ["agent-run", "top-menu", "diagram-kit"].includes(kit) ? CONSOLE : COMPANIONS;
 const list = (rev, folder) => execFileSync("git", ["-C", meta, "ls-tree", "-r", "--name-only", rev, folder], { encoding: "utf8" }).trim().split("\n").filter(Boolean);
 const same = (rev, file, local) => {

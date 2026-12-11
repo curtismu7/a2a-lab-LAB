@@ -272,7 +272,8 @@ describe("published ConsoleViews integration", () => {
     render(<App />);
     const preset = await screen.findByTestId("console-prompt-a2a-handoff");
     fireEvent.click(preset);
-    await waitFor(() => expect(runTool).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(screen.getByTestId("composer-input")).toHaveValue("Handoff"));
+    await waitFor(() => expect(runTool).toHaveBeenCalledTimes(1), { timeout: 3000 });
     expect(exchangeOne).toHaveBeenCalledTimes(1);
     expect(exchangeTwo).toHaveBeenCalledTimes(1);
     expect(screen.getByTestId("turns").textContent).toContain("Handoff");
@@ -313,7 +314,9 @@ describe("published ConsoleViews integration", () => {
   it("shows a local no-handoff refusal without fabricating a token, trace or gateway stop", async () => {
     render(<App />);
     fireEvent.click(await screen.findByTestId("console-prompt-a2a-plain-act"));
-    await waitFor(() => expect(screen.getByTestId("turn-answer-text")).toHaveTextContent("DENIED"));
+    // Presets visibly fill, then wait PICK_SEND_MS before the same composer Send.
+    await waitFor(() => expect(screen.getByTestId("composer-input")).toHaveValue("Plain act"));
+    await waitFor(() => expect(screen.getByTestId("turn-answer-text")).toHaveTextContent("DENIED"), { timeout: 3000 });
     expect(screen.getByTestId("console-refusal")).toHaveTextContent("Refused before the gateway");
     expect(screen.getByTestId("console-refusal")).toHaveTextContent("depth-1 act chain");
     expect(screen.getByTestId("console-refusal")).toHaveTextContent("Locally computed");
@@ -351,7 +354,8 @@ describe("published ConsoleViews integration", () => {
     expect(screen.queryByTestId("console-prompt-a2a-handoff")).toBeNull();
     expect(exchangeOne).not.toHaveBeenCalled();
     fireEvent.click(screen.getByTestId("console-prompt-a2a-unregistered"));
-    await waitFor(() => expect(runTool).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(screen.getByTestId("composer-input")).toHaveValue("Unregistered specialist"));
+    await waitFor(() => expect(runTool).toHaveBeenCalledTimes(1), { timeout: 3000 });
     expect(exchangeOne).toHaveBeenCalledTimes(1);
   });
 
@@ -359,7 +363,8 @@ describe("published ConsoleViews integration", () => {
     runTool.mockResolvedValue({ ok: false, status: 403, body: { decision: "DENY", stage: "policy", code: "unregistered_specialist", reason: "WHO is acting is not registered", hops: [{ n: 1, label: "Gateway authorization refusal", response: "HTTP/1.1 403 unregistered" }] } });
     render(<App />);
     fireEvent.click(await screen.findByTestId("console-prompt-a2a-handoff"));
-    await waitFor(() => expect(screen.getByTestId("turns").textContent).toContain("DENIED"));
+    await waitFor(() => expect(screen.getByTestId("composer-input")).toHaveValue("Handoff"));
+    await waitFor(() => expect(screen.getByTestId("turns").textContent).toContain("DENIED"), { timeout: 3000 });
     fireEvent.click(screen.getByRole("button", { name: "Show details" }));
     expect(await screen.findByTestId("verdict-banner")).toHaveTextContent("REFUSED");
     expect(screen.getByTestId("verdict-banner")).toHaveTextContent("WHO is acting");
@@ -384,7 +389,8 @@ describe("published ConsoleViews integration", () => {
   it("Reset clears a returned run without replaying it", async () => {
     render(<App />);
     fireEvent.click(await screen.findByTestId("console-prompt-a2a-handoff"));
-    await waitFor(() => expect(runTool).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(screen.getByTestId("composer-input")).toHaveValue("Handoff"));
+    await waitFor(() => expect(runTool).toHaveBeenCalledTimes(1), { timeout: 3000 });
     fireEvent.click(screen.getByTestId("reset"));
     await waitFor(() => expect(resetWorkspace).toHaveBeenCalledTimes(1));
     await waitFor(() => expect(screen.getByTestId("composer-input")).toHaveValue(""));
@@ -423,7 +429,8 @@ describe("published ConsoleViews integration", () => {
     exchangeTwo.mockResolvedValue({ ok: false, status: 503, body: { detail: "Issuer unavailable", hops: [{ n: 2, label: "issuer refusal", response: "HTTP/1.1 503 unavailable" }] } });
     render(<App />);
     fireEvent.click(await screen.findByTestId("console-prompt-a2a-handoff"));
-    await waitFor(() => expect(screen.getByTestId("turn-answer-text")).toHaveTextContent("Issuer unavailable"));
+    await waitFor(() => expect(screen.getByTestId("composer-input")).toHaveValue("Handoff"));
+    await waitFor(() => expect(screen.getByTestId("turn-answer-text")).toHaveTextContent("Issuer unavailable"), { timeout: 3000 });
     fireEvent.click(screen.getByRole("button", { name: "Show details" }));
     expect(await screen.findByTestId("verdict-banner")).toHaveTextContent("ERROR");
     fireEvent.click(screen.getByTestId("evtab-flow"));
@@ -440,16 +447,20 @@ describe("published ConsoleViews integration", () => {
     };
     const desktop = graphForConsoleTopology(graph, false);
     const phone = graphForConsoleTopology(graph, true);
+    // A desktop supplied graph keeps its own readable 190/210px horizontal spacing.
+    // The former 100.5px compact pitch was applied here too, overlapping 150px cards.
+    expect(desktop.nodes.find((node) => node.id === "portal")).toMatchObject({ x: 190, y: 0 });
+    expect(desktop.nodes.find((node) => node.id === "registry")).toMatchObject({ x: 600, y: 145 });
     expect(phone.nodes.map((node) => node.id)).toEqual(desktop.nodes.map((node) => node.id));
     expect(phone.edges).toEqual(desktop.edges);
     expect(Object.fromEntries(phone.nodes.map((node) => [node.id, { x: node.x, y: node.y }]))).toEqual({
       user: { x: 0, y: 0 }, portal: { x: 100.5, y: 0 }, generalist: { x: 201, y: 0 },
-      idp: { x: 0, y: 70 }, gateway: { x: 100.5, y: 70 }, registry: { x: 201, y: 70 },
-      agent: { x: 0, y: 140 }, idp2: { x: 100.5, y: 140 }, api: { x: 201, y: 140 },
+      idp: { x: 0, y: 100 }, gateway: { x: 100.5, y: 100 }, registry: { x: 201, y: 100 },
+      agent: { x: 0, y: 200 }, idp2: { x: 100.5, y: 200 }, api: { x: 201, y: 200 },
     });
-    expect(Math.max(...phone.nodes.map((node) => node.y))).toBe(140);
+    expect(Math.max(...phone.nodes.map((node) => node.y))).toBe(200);
     const returnedOnly = graphForConsoleTopology({ nodes: graph.nodes.map(({ id, label }) => ({ id, label })), edges: graph.edges }, true, graph);
-    expect(returnedOnly.nodes.filter((node) => node.id === "agent")[0]).toMatchObject({ x: 0, y: 140 });
+    expect(returnedOnly.nodes.filter((node) => node.id === "agent")[0]).toMatchObject({ x: 0, y: 200 });
     expect(returnedOnly.nodes.filter((node) => node.id === "generalist")[0]).toMatchObject({ x: 201, y: 0 });
     // A selected run can retain the specialist -> api / registry branch from the neutral map.
     // Every resulting actor must join the same three compact rows, not retain a desktop x/y.
@@ -459,7 +470,7 @@ describe("published ConsoleViews integration", () => {
     };
     const returned = graphForConsoleTopology(returnedGraph, true, graph);
     expect(Object.fromEntries(returned.nodes.map((node) => [node.id, { x: node.x, y: node.y }]))).toEqual({
-      agent: { x: 0, y: 140 }, gateway: { x: 100.5, y: 70 }, registry: { x: 201, y: 70 }, api: { x: 201, y: 140 },
+      agent: { x: 0, y: 200 }, gateway: { x: 100.5, y: 100 }, registry: { x: 201, y: 100 }, api: { x: 201, y: 200 },
     });
     // Special cases are scoped to a real returned tool hop; neutral reference edges never move.
     expect(new Set(returned.nodes.map((node) => `${node.x},${node.y}`)).size).toBe(returned.nodes.length);
@@ -536,7 +547,8 @@ describe("published ConsoleViews integration", () => {
     expect(css).toMatch(/@media \(max-width: 600px\) \{[\s\S]*\.console-view \[data-flow="console"\] \.agentcol__body:has\(\.starters\),\n  \.console-view \[data-flow="console"\] \.agentcol__body:has\(\.turns:empty\) \{ display: none; \}/);
     expect(css).not.toMatch(/main\.console-view \.console-diagram__resize \{ display: none/);
     render(<App />);
-    expect(await screen.findByTestId("turns")).toBeEmptyDOMElement();
+    // Canonical's empty greeting removes turns instead of retaining a padded empty list.
+    expect(await screen.findByTestId("console-empty-run")).toBeInTheDocument();
     expect(document.querySelector('[data-empty="true"]')).toBeInTheDocument();
     expect(screen.getByTestId("composer-input")).toBeInTheDocument();
     expect(exchangeOne).not.toHaveBeenCalled();
@@ -551,6 +563,7 @@ describe("published ConsoleViews integration", () => {
     fireEvent.keyDown(separator(), { key: "ArrowDown" });
     expect(canvas()).toHaveStyle({ height: `${initial + 40}px` });
     fireEvent.click(screen.getByTestId("console-prompt-a2a-handoff"));
+    await waitFor(() => expect(screen.getByTestId("composer-input")).toHaveValue("Handoff"));
     await screen.findByTestId("console-progress-status");
     const before = Number(separator().getAttribute("aria-valuenow"));
     fireEvent.keyDown(separator(), { key: "ArrowDown" });
