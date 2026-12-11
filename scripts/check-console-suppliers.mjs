@@ -12,12 +12,12 @@ export const COMPANIONS = "2a9733c8d1e7ef87de0b12a7e902bc3934f6e315";
 // CI checkout has no meta-repository, so its recursive pin test covers every source byte.
 export const CANONICAL_CHECKOUT = process.env.CONSOLE_META || path.resolve(import.meta.dirname, "../../..");
 export const hasCanonicalSource = () => fs.existsSync(path.join(CANONICAL_CHECKOUT, ".git"));
-const meta = execFileSync("git", ["-C", CANONICAL_CHECKOUT, "rev-parse", "--show-toplevel"], { encoding: "utf8" }).trim();
+const meta = () => execFileSync("git", ["-C", CANONICAL_CHECKOUT, "rev-parse", "--show-toplevel"], { encoding: "utf8" }).trim();
 const revision = (kit) => ["agent-run", "top-menu", "diagram-kit"].includes(kit) ? CONSOLE : COMPANIONS;
-const list = (rev, folder) => execFileSync("git", ["-C", meta, "ls-tree", "-r", "--name-only", rev, folder], { encoding: "utf8" }).trim().split("\n").filter(Boolean);
+const list = (rev, folder) => execFileSync("git", ["-C", meta(), "ls-tree", "-r", "--name-only", rev, folder], { encoding: "utf8" }).trim().split("\n").filter(Boolean);
 const same = (rev, file, local) => {
   if (!fs.existsSync(local) || !fs.lstatSync(local).isFile()) return [`${local}: missing or not a regular file`];
-  const source = execFileSync("git", ["-C", meta, "show", `${rev}:${file}`]);
+  const source = execFileSync("git", ["-C", meta(), "show", `${rev}:${file}`]);
   return source.equals(fs.readFileSync(local)) ? [] : [`${local}: differs from ${file} at ${rev}`];
 };
 const folder = (rev, name, destination, exclusions = [], keep = []) => {
