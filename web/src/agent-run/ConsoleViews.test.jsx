@@ -846,8 +846,16 @@ describe("Console route placement", () => {
     expect(steps).toHaveAttribute("aria-expanded", "false");
     expect(screen.getByText("You ask")).not.toBeVisible();
     const apiSummary = screen.getByText("Understand the APIs");
-    fireEvent.keyDown(apiSummary, { key: " " });
-    expect(apis.closest("details").open).toBe(false);
+    // Compact Space keyup delegates exactly once to the native click, rather
+    // than the removed keydown toggle that a real keyup could undo. Do not
+    // model the browser's native summary defaults with jsdom here: the
+    // Chromium acceptance sends complete trusted presses at both viewports.
+    const activate = vi.spyOn(apiSummary, "click").mockImplementation(() => {});
+    fireEvent.keyUp(apiSummary, { key: " " });
+    expect(activate).toHaveBeenCalledTimes(1);
+    fireEvent.keyUp(apiSummary, { key: " " });
+    expect(activate).toHaveBeenCalledTimes(2);
+    activate.mockRestore();
   });
 
   test("only compact teaching accepts an explicit empty API guide; legacy empty arrays keep their fallback", () => {

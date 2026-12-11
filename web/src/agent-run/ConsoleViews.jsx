@@ -122,22 +122,23 @@ const DEFAULT_STEPS = [
   { label: "Checks happen", text: "Only the requests and policy decisions this run reports become evidence." },
   { label: "You inspect the run", text: "Activity, tokens and Show details reveal what was actually recorded." },
 ];
-function IntroDisclosure({ label, className = "", onSummaryKeyDown, children }) {
+function IntroDisclosure({ label, className = "", onSummaryKeyUp, children }) {
   const id = `${useId()}-content`;
-  return <details className={className}><summary aria-controls={id} onKeyDown={onSummaryKeyDown}>{label}</summary><div id={id}>{children}</div></details>;
+  return <details className={className}><summary aria-controls={id} onKeyUp={onSummaryKeyUp}>{label}</summary><div id={id}>{children}</div></details>;
 }
+// Space activates on keyup, not the earlier duplicate keydown toggle. Cancel
+// its native action so the retained <details> control's native click fires once.
 const discloseWithSpace = (event) => {
   if (event.key !== " " || event.repeat) return;
   event.preventDefault();
-  const disclosure = event.currentTarget.parentElement;
-  disclosure.open = !disclosure.open;
+  event.currentTarget.click();
 };
 function ConsoleIntro({ intro }) {
   const { title: headingTitle = "Agent Console", summary = "Ask the agent a question, then inspect the recorded requests, responses and tokens." } = intro || {};
   const steps = Array.from({ length: 4 }, (_, i) => intro?.steps?.[i] || DEFAULT_STEPS[i]);
   const apis = (intro?.compact ? Array.isArray(intro.apis) : intro?.apis?.length) ? intro.apis : [{ term: "The run’s API calls", description: "Choose a preset or send a message. The Activity panel shows the actual request and response for each recorded step; no example host is invented for this lab." }];
   const journey = <ol className="console-journey" aria-label="How the agent works">{steps.map(({ label, text }, i) => <li key={`${label}:${i}`}><strong>{label}</strong><span>{text}</span></li>)}</ol>;
-  const apiGuide = <IntroDisclosure label="Understand the APIs" className="console-api-guide" onSummaryKeyDown={intro?.compact ? discloseWithSpace : undefined}><dl>{apis.map(({ term, description, example }) => <div key={term}><dt>{term}</dt><dd>{description}{example && <span className="console-api-guide__call"><span className="console-api-guide__label">Example API call</span><code className="console-api-guide__example">{example}</code></span>}</dd></div>)}</dl></IntroDisclosure>;
+  const apiGuide = <IntroDisclosure label="Understand the APIs" className="console-api-guide" onSummaryKeyUp={intro?.compact ? discloseWithSpace : undefined}><dl>{apis.map(({ term, description, example }) => <div key={term}><dt>{term}</dt><dd>{description}{example && <span className="console-api-guide__call"><span className="console-api-guide__label">Example API call</span><code className="console-api-guide__example">{example}</code></span>}</dd></div>)}</dl></IntroDisclosure>;
   const [howOpen, setHowOpen] = useState(false);
   const howId = `${useId()}-how`;
   return <header className={`console-intro${intro?.compact ? " console-intro--compact" : ""}`} data-testid="console-intro">
