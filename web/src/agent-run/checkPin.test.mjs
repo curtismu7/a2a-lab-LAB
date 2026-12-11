@@ -62,6 +62,27 @@ test('malformed, unreadable and changed files are named instead of escaping as e
   });
 });
 
+test('diagnostics escape newlines, carriage returns and terminal controls in manifest text and filenames', () => {
+  withTree((root) => {
+    lab(root);
+    const attack = 'bad\nforged: modified\n\x1b[2Jreturn\rbad.js';
+    fs.writeFileSync(path.join(root, PIN_FILE), `${'a'.repeat(64)}  ${attack}\n`);
+    const diagnostics = checkPin(root);
+    const escapedAttack = JSON.stringify(attack).slice(1, -1);
+    // A well-formed first record is diagnostic-free; only the forged continuation lines are rejected.
+    for (const physicalLine of attack.split('\n').slice(1)) {
+      const escapedLine = JSON.stringify(physicalLine).slice(1, -1);
+      assert.ok(diagnostics.some((line) => line.includes(escapedLine)));
+    }
+    assert.ok(diagnostics.every((line) => !/[\r\n\x1b]/.test(line)));
+    fs.writeFileSync(path.join(root, PIN_FILE), '');
+    fs.writeFileSync(path.join(root, WEB_DIR, attack), 'inert\n');
+    const filenameDiagnostics = checkPin(root);
+    assert.ok(filenameDiagnostics.some((line) => line.includes(escapedAttack)));
+    assert.ok(filenameDiagnostics.every((line) => !/[\r\n\x1b]/.test(line)));
+  });
+});
+
 test('traversal and symlinked files are named, and recursive enumeration failures return safely', () => {
   withTree((root) => {
     lab(root);

@@ -409,6 +409,24 @@ describe("published ConsoleViews integration", () => {
     expect(exchangeOne).toHaveBeenCalledTimes(1);
   });
 
+  it.each([false, "reject"])("a preset picked during failed server Reset is retained but never auto-submits (%s)", async (failure) => {
+    let finishReset;
+    resetWorkspace.mockImplementationOnce(() => new Promise((resolve, reject) => { finishReset = () => failure === "reject" ? reject(new Error("offline")) : resolve(false); }));
+    render(<App />);
+    await screen.findByTestId("composer-input");
+    fireEvent.click(screen.getByTestId("reset"));
+    await waitFor(() => expect(resetWorkspace).toHaveBeenCalledTimes(1));
+    fireEvent.click(screen.getByTestId("console-prompt-a2a-plain-act"));
+    finishReset();
+    await waitFor(() => expect(screen.getByTestId("composer-input")).toHaveValue("Plain act"));
+    await new Promise((resolve) => setTimeout(resolve, 800));
+    expect(screen.getByTestId("composer-input")).toHaveValue("Plain act");
+    expect(screen.queryByText(/Started over/)).toBeNull();
+    expect(exchangeOne).not.toHaveBeenCalled();
+    expect(exchangeTwo).not.toHaveBeenCalled();
+    expect(runTool).not.toHaveBeenCalled();
+  });
+
   it("does not accept a late run after Reset or submit it again", async () => {
     let releaseExchange;
     exchangeOne.mockReturnValue(new Promise((resolve) => { releaseExchange = resolve; }));

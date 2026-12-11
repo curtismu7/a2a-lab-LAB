@@ -193,20 +193,20 @@ function LoadedApp({ story, info, vertical, setVertical, graph, theme, setTheme,
     try { sessionStorage.setItem(AUTHORED_SCENARIO, id); } catch { /* embedded page */ }
     setRequested(id);
   }, []);
-  const clearConversation = useRef(null);
   const [resetting, setResetting] = useState(false);
   const reset = useCallback(async () => {
     if (resettingRef.current) return;
     resettingRef.current = true;
     setResetting(true);
-    controller.clear();
-    clearConversation.current?.();
     const ok = await resetWorkspace().catch(() => false);
-    controller.clear();
-    setResetSignal((n) => n + 1);
-    setResetMsg(ok ? "Reset: your workspace's registry flips, runs, chat and evidence are back to defaults." : "Reset failed on the server; the local view was cleared.");
+    if (ok) {
+      controller.clear();
+      setResetSignal((n) => n + 1);
+    }
+    setResetMsg(ok ? "Reset: your workspace's registry flips, runs, chat and evidence are back to defaults." : "Reset failed on the server; the local conversation and draft were retained.");
     resettingRef.current = false;
     setResetting(false);
+    return ok;
   }, []);
   const guardScenario = (choose) => (...args) => resettingRef.current ? null : choose(...args);
   const guarded = { ...controller,
@@ -228,7 +228,7 @@ function LoadedApp({ story, info, vertical, setVertical, graph, theme, setTheme,
     vertical: { value: vertical, onChange: setVertical, options: story.verticals },
     theme: { value: theme, onChange: setTheme },
     fontSize: { value: fontStep, onChange: setFontStep },
-    onReset: reset,
+    onReset: kitExtra?.onReset || reset,
     shelf: true,
     help: { onClick: () => setHelpOpen(true), title: "What this lab is, and what is simulated" },
     present: { active: presenter, onToggle: () => setPresenter((active) => !active) },
@@ -238,7 +238,7 @@ function LoadedApp({ story, info, vertical, setVertical, graph, theme, setTheme,
   };
   return <div className={presenter ? "app--presenter" : undefined}>
     <ShellBar {...shellBar} />
-    <ConsoleHost controller={guarded} story={story} mode={info.mode} shellBar={shellBar} onViewChange={onConsoleView} onStartOver={reset} onClear={clearConversation} graph={graph} onScenario={(id) => { if (!resettingRef.current) pickScenario(id); }} renderDetails={(slot, diagramRun) => <main className="page">
+    <ConsoleHost controller={guarded} story={story} mode={info.mode} shellBar={shellBar} onViewChange={onConsoleView} onStartOver={reset} graph={graph} onScenario={(id) => { if (!resettingRef.current) pickScenario(id); }} renderDetails={(slot, diagramRun) => <main className="page">
       <ReturnLink app="a2a-lab" />
       {slot}
       <p className="sr-only" role="status" aria-live="polite">{resetMsg}</p>

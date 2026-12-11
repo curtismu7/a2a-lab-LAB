@@ -35,7 +35,7 @@ export function openConsoleView(view = "console") {
 // externalHeader already excludes the lab's recursively supplied shell, so no Fragment traversal
 // or second ViewSwitch implementation belongs in this host.
 export function switchConsoleView({ extra }) {
-  return { node: extra?.node || null, sheet: extra?.sheet || null };
+  return { node: extra?.node || null, sheet: extra?.sheet || null, onReset: extra?.onReset };
 }
 
 // The hash and explicit history state agree on in-app destinations. Direct ordinary hashes show Details.
@@ -87,7 +87,7 @@ function A2aTopologyView({ hops, shown, selected, onSelect, graph, runKey, JsonV
   return <TopologyView hops={hopsForConsoleTopology(hops)} shown={hopsForConsoleTopology(shown)} selected={selected} onSelect={onSelect} graph={graph} JsonView={JsonView} runKey={runKey} futureEdges fitRoutes explain={A2A_CONSOLE_GUIDE.node} />;
 }
 
-export default function ConsoleHost({ controller, story, mode, shellBar, onViewChange, onStartOver, onClear, onScenario, renderDetails, graph }) {
+export default function ConsoleHost({ controller, story, mode, shellBar, onViewChange, onStartOver, onScenario, renderDetails, graph }) {
   const { run, tokens, busy, selectedId, runScenario } = controller;
   // App owns history and the shared selector; the mounted kit owns the actual view and agent portal.
   // Keep the kit callback stable: an App tab update is not a new kit view transition.
@@ -177,14 +177,11 @@ export default function ConsoleHost({ controller, story, mode, shellBar, onViewC
     serial.current += 1; active.current = null; seenPublication.current = null;
     setTurns([]); setHistory([]); setDraft(""); setSelected(null);
   }, []);
-  const clear = useCallback(async () => {
-    clearLocal();
-    await onStartOver();
-  }, [clearLocal, onStartOver]);
-  useEffect(() => {
-    if (onClear) { onClear.current = clearLocal; return () => { onClear.current = null; }; }
-    return undefined;
-  }, [onClear, clearLocal]);
+  const beforeReset = useCallback(async () => {
+    const ok = await onStartOver();
+    if (ok !== false) clearLocal();
+    return ok;
+  }, [onStartOver, clearLocal]);
 
   const { run: engineRun, ...layoutRest } = controller;
   // Semantic records attach to the first real returned gateway operation solely for reveal timing.
@@ -216,6 +213,6 @@ export default function ConsoleHost({ controller, story, mode, shellBar, onViewC
   }} selected={selected} onSelect={setSelected} labId="/a2a-lab/" runKey={runKey} JsonView={Json} onReplay={live.replay} onSkip={live.skip} saveTurns={turns.slice(-1)} working={busy} decision={run ? { outcome: run.error ? "ERROR" : run.decision || (run.stage === "exchange1" ? "EXCHANGE COMPLETE" : "IN PROGRESS"), text: run.error ? run.fail : run.reason } : null} flowControls={flowControls} />;
   // A concrete host wrapper keeps data-empty effective on every descendant; display:contents
   // also lost the fourth supplied teaching step in Chrome's layout, not just its own box.
-  return <div className="a2a-console-host" data-empty={!hops.length} style={{ "--console-reference-lane": laneStroke("portal") }}><ConsoleTokenRoles records={shownRoles} consoleView={consoleView} runKey={runKey} shownKey={showing.map((hop) => hop.n).join(",")} /><ConsoleViews labId="/a2a-lab/" externalHeader onViewChange={publishView} intro={{ ...A2A_CONSOLE_GUIDE, compact: true, resizeDiagramOnLabReset: false, summary: <><span data-testid="a2a-header-summary">{A2A_CONSOLE_GUIDE.summary}</span>{localRefusal}</>, step: explainApiCall }} prompts={promptsFor(story)} usedPrompts={history} busy={busy} onFill={setDraft} onAsk={ask} shellBar={shellBar} agent={agent} run={{ ...publicRun, shown: hopsForConsoleTopology(showing), hops: hopsForConsoleTopology(hops) }} graph={consoleGraph} layoutProps={{ ...layoutRest, labId: "/a2a-lab/", onStartOver: clear, evidence }} details={(slot) => <div className="console-details"><div className="page-status"><VerifyMark id="a2a-lab" /></div>{renderDetails(slot, { run, hops: showing })}</div>} /></div>;
+  return <div className="a2a-console-host" data-empty={!hops.length} style={{ "--console-reference-lane": laneStroke("portal") }}><ConsoleTokenRoles records={shownRoles} consoleView={consoleView} runKey={runKey} shownKey={showing.map((hop) => hop.n).join(",")} /><ConsoleViews labId="/a2a-lab/" externalHeader onViewChange={publishView} intro={{ ...A2A_CONSOLE_GUIDE, compact: true, resizeDiagramOnLabReset: false, summary: <><span data-testid="a2a-header-summary">{A2A_CONSOLE_GUIDE.summary}</span>{localRefusal}</>, step: explainApiCall }} prompts={promptsFor(story)} usedPrompts={history} busy={busy} onFill={setDraft} onAsk={ask} shellBar={shellBar} agent={agent} run={{ ...publicRun, shown: hopsForConsoleTopology(showing), hops: hopsForConsoleTopology(hops) }} graph={consoleGraph} layoutProps={{ ...layoutRest, labId: "/a2a-lab/", beforeReset, onStartOver: clearLocal, evidence }} details={(slot) => <div className="console-details"><div className="page-status"><VerifyMark id="a2a-lab" /></div>{renderDetails(slot, { run, hops: showing })}</div>} /></div>;
 
 }

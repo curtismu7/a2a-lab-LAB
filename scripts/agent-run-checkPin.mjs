@@ -10,6 +10,8 @@ export const WEB_DIR = 'web/src/agent-run';
 export const SCRIPT_HELPER = 'scripts/agent-run-checkPin.mjs';
 const sha = (file) => createHash('sha256').update(fs.readFileSync(file)).digest('hex');
 const canonical = (rel) => typeof rel === 'string' && rel !== '' && !rel.startsWith('/') && !rel.includes('\\') && rel.split('/').every((p) => p !== '' && p !== '.' && p !== '..');
+// Dynamic diagnostics must stay one inert line, even for hostile manifest text or filenames.
+const printable = (value) => JSON.stringify(String(value)).slice(1, -1);
 
 export function pinText(sharedDir) {
   return `# sha256 of the files apps copy unchanged into web/src/agent-run/. Re-pin in shared/agent-run: node checkPin.mjs --write\n${files(sharedDir).filter((name) => !['README.md', 'agent-run.sha256'].includes(name)).map((name) => `${sha(path.join(sharedDir, name))}  ${name}`).join('\n')}\n`;
@@ -25,52 +27,59 @@ function files(dir, prefix = '') {
 export function checkPin(labRoot, { pinFile = PIN_FILE, requireScriptHelper = pinFile === PIN_FILE } = {}) {
   const problems = [];
   let root;
-  try { root = fs.realpathSync(path.resolve(String(labRoot))); } catch { return [`${String(labRoot)}: the lab folder does not exist`]; }
+  try { root = fs.realpathSync(path.resolve(String(labRoot))); } catch { return [`${printable(labRoot)}: the lab folder does not exist`]; }
   const dir = path.dirname(pinFile);
   const tree = dir === '.' ? WEB_DIR : dir;
   const treePath = path.join(root, tree);
   let treeStat;
-  try { treeStat = fs.lstatSync(treePath); } catch { return [`${tree}: the vendored tree does not exist`]; }
-  if (treeStat.isSymbolicLink() || !treeStat.isDirectory()) return [`${tree}: must be a regular directory, not a symlink, file or device`];
+  try { treeStat = fs.lstatSync(treePath); } catch { return [`${printable(tree)}: the vendored tree does not exist`]; }
+  if (treeStat.isSymbolicLink() || !treeStat.isDirectory()) return [`${printable(tree)}: must be a regular directory, not a symlink, file or device`];
   let treeRoot;
-  try { treeRoot = fs.realpathSync(treePath); } catch { return [`${tree}: the vendored tree cannot be resolved`]; }
-  if (treeRoot !== root && !treeRoot.startsWith(`${root}${path.sep}`)) return [`${tree}: resolves outside the lab`];
+  try { treeRoot = fs.realpathSync(treePath); } catch { return [`${printable(tree)}: the vendored tree cannot be resolved`]; }
+  if (treeRoot !== root && !treeRoot.startsWith(`${root}${path.sep}`)) return [`${printable(tree)}: resolves outside the lab`];
   const pinPath = path.join(root, pinFile);
-  let st; try { st = fs.lstatSync(pinPath); } catch { return [`${pinFile}: the pin file is missing`]; }
-  if (!st.isFile() || st.isSymbolicLink()) return [`${pinFile}: the pin file is not a regular file`];
+  let st; try { st = fs.lstatSync(pinPath); } catch { return [`${printable(pinFile)}: the pin file is missing`]; }
+  if (!st.isFile() || st.isSymbolicLink()) return [`${printable(pinFile)}: the pin file is not a regular file`];
   let text;
-  try { text = fs.readFileSync(pinPath, 'utf8'); } catch { problems.push(`${pinFile}: the pin file cannot be read`); }
+  try { text = fs.readFileSync(pinPath, 'utf8'); } catch { problems.push(`${printable(pinFile)}: the pin file cannot be read`); }
   if (text == null) return problems;
   const pinned = new Map();
+  // Only a strict hash, two-space, relative-path record is valid. Any other manifest
+  // text is one escaped diagnostic subject, not a path that can reach the filesystem.
   for (const line of text.split('\n')) {
     if (!line.trim() || line.startsWith('#')) continue;
-    const [hash, rel, ...rest] = line.trim().split(/\s+/);
-    if (!/^[0-9a-f]{64}$/.test(hash || '') || rest.length || !canonical(rel) || rel === 'agent-run.sha256') { problems.push(`${pinFile}: cannot read the line "${line.slice(0, 80)}"`); continue; }
-    if (pinned.has(rel)) { problems.push(`${pinFile}: ${rel} is pinned twice`); continue; }
+    // Keep the complete untrusted line through validation; trim only whitespace at
+    // its ends. Never split path interiors into separately valid-looking records.
+    const clean = line.trimEnd();
+    const match = /^([0-9a-f]{64})  (.+)$/.exec(clean);
+    const hash = match?.[1];
+    const rel = match?.[2];
+    if (!match || !canonical(rel) || rel === 'agent-run.sha256') { problems.push(`${printable(pinFile)}: cannot read the line "${printable(line.slice(0, 80))}"`); continue; }
+    if (pinned.has(rel)) { problems.push(`${printable(pinFile)}: ${printable(rel)} is pinned twice`); continue; }
     pinned.set(rel, hash);
   }
-  if (!pinned.size) problems.push(`${pinFile}: no vendored files are pinned`);
+  if (!pinned.size) problems.push(`${printable(pinFile)}: no vendored files are pinned`);
   for (const [rel, hash] of pinned) {
     // The web tree includes this helper so the canonical --write command travels with the
     // package. A lab that uses the scripts entry point explicitly opts in to both copies.
     const destinations = rel === 'checkPin.mjs' && requireScriptHelper ? [path.join(dir, rel), SCRIPT_HELPER] : [path.join(dir, rel)];
     for (const target of destinations) {
       const file = path.join(root, target);
-      let stat; try { stat = fs.lstatSync(file); } catch { problems.push(`${target}: missing from the lab`); continue; }
-      if (stat.isSymbolicLink() || !stat.isFile()) { problems.push(`${target}: must be a regular file, not a symlink, directory or device`); continue; }
+      let stat; try { stat = fs.lstatSync(file); } catch { problems.push(`${printable(target)}: missing from the lab`); continue; }
+      if (stat.isSymbolicLink() || !stat.isFile()) { problems.push(`${printable(target)}: must be a regular file, not a symlink, directory or device`); continue; }
       let real;
-      try { real = fs.realpathSync(file); } catch { problems.push(`${target}: cannot be resolved`); continue; }
-      if (!real.startsWith(`${root}${path.sep}`)) { problems.push(`${target}: resolves outside the lab`); continue; }
+      try { real = fs.realpathSync(file); } catch { problems.push(`${printable(target)}: cannot be resolved`); continue; }
+      if (!real.startsWith(`${root}${path.sep}`)) { problems.push(`${printable(target)}: resolves outside the lab`); continue; }
       let hashText;
-      try { hashText = sha(file); } catch { problems.push(`${target}: cannot be read`); continue; }
-      if (hashText !== hash) problems.push(`${target}: modified (re-vendor it byte-for-byte from shared/agent-run/checkPin.mjs)`);
+      try { hashText = sha(file); } catch { problems.push(`${printable(target)}: cannot be read`); continue; }
+      if (hashText !== hash) problems.push(`${printable(target)}: modified (re-vendor it byte-for-byte from shared/agent-run/checkPin.mjs)`);
     }
   }
   const known = new Set([...pinned.keys(), 'agent-run.sha256', 'README.md']);
   let actual;
   try { actual = fs.lstatSync(treePath).isDirectory() ? files(treePath) : []; }
-  catch { problems.push(`${tree}: the vendored tree cannot be enumerated`); actual = []; }
-  for (const rel of actual) if (!known.has(rel)) problems.push(`${tree}/${rel}: is not in the pin file (nothing else may live beside the vendored files)`);
+  catch { problems.push(`${printable(tree)}: the vendored tree cannot be enumerated`); actual = []; }
+  for (const rel of actual) if (!known.has(rel)) problems.push(`${printable(tree)}/${printable(rel)}: is not in the pin file (nothing else may live beside the vendored files)`);
   return problems;
 }
 
